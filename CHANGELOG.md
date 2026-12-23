@@ -6,6 +6,7 @@ Notable changes to MCP Gateway Console. The format follows [Keep a Changelog](ht
 
 ### Changed
 
+- **The hosted console is stopped; the console is now something you host yourself.** Eisoptric switched off `console.eisoptric.com` and `api.eisoptric.com` in December 2026. The deploy workflow runs only when started by hand, `.env.example` points at a local API, and the README, in English and Chinese, is rewritten for self-hosting.
 - **Saturn MCP Console is now MCP Gateway Console, by Eisoptric.** The repository moved to [eisoptric/MCP-gateway-frontend](https://github.com/eisoptric/MCP-gateway-frontend), the console is at `console.eisoptric.com`, and the API is proxied under `/gateway-api` (was `/saturn-api`).
 - The console deploys with ingress `all` behind Cloudflare's free plan; the `CLOUD_RUN_INGRESS` variable is gone.
 - The console's tab, home-screen and README icons are the Eisoptric Speculum mark.
