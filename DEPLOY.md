@@ -1,6 +1,6 @@
 # Deploy to Google Cloud
 
-Push `main` on this repo. The [deploy workflow](.github/workflows/deploy-cloud-run.yml) runs the checks, builds a `linux/amd64` image, and deploys that image digest to Cloud Run through the `production` environment.
+Start the [deploy workflow](.github/workflows/deploy-cloud-run.yml) by hand on `main` (**Actions → Deploy Frontend to Cloud Run → Run workflow**); pushing does not deploy. It runs the checks, builds a `linux/amd64` image, and deploys that image digest to Cloud Run through the `production` environment.
 
 GitHub authenticates with Workload Identity Federation. Set these repository values before the first run.
 
@@ -26,7 +26,7 @@ GitHub authenticates with Workload Identity Federation. Set these repository val
 
 ## The API address
 
-The API address is the `API_URL` value at the top of the workflow (`https://api.eisoptric.com`). It is passed to the image build as `API_URL` and `NEXT_PUBLIC_WS_URL` and compiled in: the `/gateway-api` rewrite, the API origin the pages show, and the Content-Security-Policy all come from the build. Nothing reads it at run time, so pointing the console at another API means changing the workflow value and deploying again.
+The API address is the `API_URL` value at the top of the workflow. It is still `https://api.eisoptric.com`, the hosted API that Eisoptric closed in December 2026: change it to your own. It is passed to the image build as `API_URL` and `NEXT_PUBLIC_WS_URL` and compiled in: the `/gateway-api` rewrite, the API origin the pages show, and the Content-Security-Policy all come from the build. Nothing reads it at run time, so pointing the console at another API means changing the workflow value and deploying again.
 
 The console opens no WebSocket. The browser reaches the API only through the console's `/gateway-api` proxy; agents call the API's `/mcp` endpoint directly.
 

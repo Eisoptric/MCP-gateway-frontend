@@ -10,7 +10,7 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Check](https://github.com/eisoptric/MCP-gateway-frontend/actions/workflows/check.yml/badge.svg)](https://github.com/eisoptric/MCP-gateway-frontend/actions/workflows/check.yml)
-![Next.js](https://img.shields.io/badge/Next.js-16.3-000000.svg?logo=next.js&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-16.4-000000.svg?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB.svg?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6.svg?logo=typescript&logoColor=white)
 
@@ -20,13 +20,16 @@
 
 ---
 
+> [!NOTE]
+> **託管服務已經停止。** Eisoptric 在 2026 年 12 月停掉了託管的 MCP Gateway（`console.eisoptric.com` 與 `api.eisoptric.com`）。程式碼仍以 Apache 2.0 開放。請自己架設：先架 API（[MCP-gateway-backend](https://github.com/eisoptric/MCP-gateway-backend/blob/main/README_ZH.md#快速開始)），再架這個主控台（[快速開始](#快速開始)）。
+
 ## 這是什麼
 
-[MCP Gateway](https://eisoptric.com) 位於你的 AI Agent 與 MCP 伺服器之間。Agent 只連到一個 MCP 端點，並以 OAuth 登入；Eisoptric 保管上游的憑證、只讓每個 Agent 看到它被允許使用的工具、對每一次呼叫評估政策、把敏感的呼叫留待人工核准，並記錄每一個步驟。
+[MCP Gateway](https://eisoptric.com) 位於你的 AI Agent 與 MCP 伺服器之間。Agent 只連到一個 MCP 端點，並以 OAuth 登入；Gateway 保管上游的憑證、只讓每個 Agent 看到它被允許使用的工具、對每一次呼叫評估政策、把敏感的呼叫留待人工核准，並記錄每一個步驟。
 
-這個 repository 是它的主控台：一個在 Cloud Run 上執行的 Next.js 應用程式，網址是 **[console.eisoptric.com](https://console.eisoptric.com)**。主控台本身不保存任何資料，每個請求都送到 Eisoptric API。Eisoptric API 是獨立的 [MCP-gateway-backend](https://github.com/eisoptric/MCP-gateway-backend) repository 中的 FastAPI 服務，位於 `https://api.eisoptric.com`。
+這個 repository 是它的主控台：一個與 API 一起執行的 Next.js 應用程式。主控台本身不保存任何資料，每個請求都送到 API，也就是獨立的 [MCP-gateway-backend](https://github.com/eisoptric/MCP-gateway-backend) repository 中的 FastAPI 服務。
 
-- **免費。** 每個帳號都能使用所有功能。如果 Eisoptric 對你有幫助，可以[在 GitHub 上贊助這個專案](https://github.com/sponsors/eisoptric)。
+- **免費且開放原始碼。** 每個帳號都能使用所有功能。如果這個專案對你有幫助，可以[在 GitHub 上贊助這個專案](https://github.com/sponsors/eisoptric)。
 - **雙語。** 每個畫面都有英文與繁體中文（台灣）。
 - **Agent 也能操作。** 每個控制項都有輔助使用名稱，電腦操作 Agent 可以跟人一樣操作主控台（[說明](#無障礙與電腦操作)）。
 
@@ -39,7 +42,7 @@
 | ✅ **核准** | `/approvals` | 被政策攔下、等待核准的工具呼叫：Agent、工具、參數、觸發的規則、風險、各群組的進度與期限。可以核准或拒絕。核准不代表工具已經執行；執行狀態另外顯示。 |
 | 🔁 **重送** | `/approvals/resubmit` | 已核准、等待 Agent 再次送出的呼叫，以及到期前剩下的時間。 |
 | 🏠 **首頁** | `/overview` | Agent、已連接的 MCP 伺服器、工具呼叫與待核准項目的數量，工具使用量，以及最近的活動。每 10 秒更新一次。 |
-| 🧩 **市集** | `/tools` | 依分類列出各發行者提供的遠端 MCP 伺服器。可以在彈出視窗中以供應商的 OAuth 登入連接，或貼上 access token；其他伺服器可以用網址加入。Token 保存在 Eisoptric。 |
+| 🧩 **市集** | `/tools` | 依分類列出各發行者提供的遠端 MCP 伺服器。可以在彈出視窗中以供應商的 OAuth 登入連接，或貼上 access token；其他伺服器可以用網址加入。Token 保存在 API。 |
 | 🔗 **連線** | `/tools/connections` | 這個組織已連接的 MCP 伺服器：狀態、工具、使用量、最近的呼叫。可以重新整理工具清單、重新連線、更換 token 或移除伺服器。 |
 | 🤖 **Agent** | `/agents` | 已連到 MCP Gateway 的 Agent、註冊者，以及它們的工具。**Connect Agents** 會列出要貼進 MCP 用戶端的內容：端點（`<API 來源>/mcp`）、HTTP 傳輸、OAuth 登入、`eisoptric.mcp` scope 與 `X-Eisoptric-Profile` 標頭，並附上可直接使用的用戶端設定。 |
 | 🎛️ **工具對應** | `/tools/mapping` | 工具集：使用這個集合的 Agent 可以找到哪些工具，以及每個工具預設直接執行或需要核准。可以把工具集指派給 Agent。 |
@@ -51,56 +54,58 @@
 
 | 頁面 | 路由 | 用途 |
 |---|---|---|
-| 👤 **個人資料** | `/profile` | 名稱、照片、變更電子郵件（兩個信箱各收一組驗證碼）、密碼、深淺模式、登入驗證（電子郵件驗證碼與通行金鑰），以及 Eisoptric 要寄信通知你的事件。 |
+| 👤 **個人資料** | `/profile` | 名稱、照片、變更電子郵件（兩個信箱各收一組驗證碼）、密碼、深淺模式、登入驗證（電子郵件驗證碼與通行金鑰），以及要寄信通知你的事件。 |
 | 👥 **團隊** | `/team` | 僅限組織帳號。成員、職稱，以及對 Agent、政策、核准與團隊的 `none` / `read` / `write` 權限；以電子郵件寄送邀請；核准群組。 |
-| 🏢 **組織** | `/settings` | 組織名稱與標誌、payload 加密（建立組織金鑰、保存復原金鑰、以復原金鑰解鎖），以及成員數。 |
+| 🏢 **組織** | `/settings` | 組織名稱與標誌、payload 加密（建立組織金鑰、保存復原金鑰、以復原金鑰解鎖）、組織為自訂伺服器核准的 MCP 主機，以及成員數。 |
 | 🌐 **語言** | | English 或繁體中文，儲存在你的帳號。 |
 | ❤️ **贊助** | | 開啟 GitHub Sponsors。 |
 
-主控台以外的頁面：`/login`（先輸入密碼，再輸入電子郵件驗證碼、使用通行金鑰或輸入驗證器代碼）、`/register`（個人帳號，或由你擔任管理員的團隊帳號）、`/mfa`（設定通行金鑰或驗證器，組織管理員必須擇一完成）、`/connect-passkey`（代理人在 API 上的登入頁交給主控台完成的通行金鑰步驟）、`/accept-invite`、`/trust`（漏洞通報；另有 `/.well-known/security.txt`）與 `/health`。
+主控台以外的頁面：`/login`（先輸入密碼，再輸入電子郵件驗證碼、使用通行金鑰或輸入驗證器代碼）、`/register`（個人帳號，或由你擔任管理員的團隊帳號）、`/mfa`（設定通行金鑰或驗證器，組織管理員必須擇一完成）、`/connect-passkey`（代理人在 API 上的登入頁交給主控台完成的通行金鑰步驟）、`/accept-invite`、`/trust`（漏洞通報；另有 `/.well-known/security.txt`）、`/status`（API 與資料庫的可用率）與 `/health`。舊的 `/subscription` 連結會顯示贊助說明頁；沒有任何付費方案。
 
 ## 快速開始
 
-需要 Node.js 22（CI 與 Docker 映像檔使用的版本）或 Docker。
+你需要 Node.js 22（CI 與 Docker 映像檔使用的版本），以及一個執行中的 API。程式碼的預設值仍指向已關閉的 `https://api.eisoptric.com`，所以下面兩個變數一定要設定。
 
-### 連到正式環境的 API
+### 在你的電腦上
+
+先啟動 API：照著[後端的快速開始](https://github.com/eisoptric/MCP-gateway-backend/blob/main/README_ZH.md#快速開始)操作，它會在 `http://localhost:8000` 提供服務。接著：
 
 ```bash
 git clone https://github.com/eisoptric/MCP-gateway-frontend.git
 cd MCP-gateway-frontend
 npm ci
-npm run dev
-```
-
-開啟 [http://localhost:3000](http://localhost:3000)。不做任何設定時，主控台會連到 `https://api.eisoptric.com`，所以要用 Eisoptric 帳號登入，或在 `/register` 建立帳號。
-
-以 Docker Compose 執行正式建置版本：
-
-```bash
-docker compose up --build
-```
-
-[`docker-compose.yml`](docker-compose.yml) 會建置 [`Dockerfile`](Dockerfile)（Next.js standalone 伺服器，以非特權使用者執行），並在 `3000` 埠提供服務。它只包含主控台；指向正式環境的 API，不會啟動任何後端。
-
-### 連到本機的 API
-
-先從 [MCP-gateway-backend](https://github.com/eisoptric/MCP-gateway-backend) repository 啟動 API（它的 `docker compose up --build` 會在 `http://localhost:8000` 提供服務，管理員帳號來自其 `.env` 中的 `SEED_USER_EMAIL` 與 `SEED_USER_PASSWORD`）。接著：
-
-```bash
 API_URL=http://localhost:8000 NEXT_PUBLIC_WS_URL=http://localhost:8000 npm run dev
 ```
 
+開啟 [http://localhost:3000/register](http://localhost:3000/register) 註冊。用 API 的 `SEED_USER_EMAIL` 地址註冊的帳號會成為平台管理員。驗證碼以 Email 寄送，所以 API 需要設定好 Resend。
+
 也可以把這兩個變數寫進 `.env.local`（見 [`.env.example`](.env.example)）。變更 `API_URL` 後要重新啟動 `next dev`：rewrite 只在載入設定時讀取一次。
+
+### 在你自己的伺服器上
+
+兩個位址都會編譯進映像檔，所以要在建置時傳入。[`Dockerfile`](Dockerfile) 會做出一個 Next.js standalone 伺服器，以非特權使用者在 `3000` 埠執行：
+
+```bash
+docker build -t mcp-gateway-console \
+  --build-arg API_URL=https://api.example.com \
+  --build-arg NEXT_PUBLIC_WS_URL=https://api.example.com .
+docker run -d -p 127.0.0.1:3000:3000 mcp-gateway-console
+```
+
+請放在負責 TLS 的反向代理後面：正式建置會要求瀏覽器只用 HTTPS。把主控台的來源放在 API 的 `CORS_ORIGINS` 第一個；不在清單裡的來源，API 會拒絕它的 passkey 與變更。
+
+[`docker-compose.yml`](docker-compose.yml) 建置的是同一個映像檔，但位址是已關閉的託管 API。使用前請修改裡面的兩個 `args`。
 
 ## 設定
 
 | 變數 | 預設值 | 用途 |
 |---|---|---|
-| `API_URL` | `https://api.eisoptric.com` | `/gateway-api/*` 要轉送到的位置。在載入 `next.config.ts` 時讀取，所以 Docker 映像檔會把它建置進去（`--build-arg API_URL=…`）。 |
-| `NEXT_PUBLIC_WS_URL` | `https://api.eisoptric.com` | 瀏覽器看到的 API 公開來源。用來在 Agent 頁面顯示 MCP 端點、作為 Agent passkey 交接的送出目標，並列入 Content-Security-Policy。建置時內嵌。未設定時會讀取 `NEXT_PUBLIC_API_URL`。 |
+| `API_URL` | `https://api.eisoptric.com`（已關閉，請改成你的） | `/gateway-api/*` 要轉送到的位置。在載入 `next.config.ts` 時讀取，所以 Docker 映像檔會把它建置進去（`--build-arg API_URL=…`）。 |
+| `NEXT_PUBLIC_WS_URL` | `https://api.eisoptric.com`（已關閉，請改成你的） | 瀏覽器看到的 API 公開來源。用來在 Agent 頁面顯示 MCP 端點、作為 Agent passkey 交接的送出目標，並列入 Content-Security-Policy。建置時內嵌。未設定時會讀取 `NEXT_PUBLIC_API_URL`。 |
 | `ORIGIN_AUTH_SECRET` | 未設定 | 設定後，除了 `/health` 以外的每個請求都必須在來源標頭中帶上這個值，否則回傳 `403`。在 Cloud Run 上（有設定 `K_SERVICE`），未設定這個值時主控台會拒絕所有請求。 |
 | `ORIGIN_AUTH_HEADER` | `x-eisoptric-origin-auth` | 攜帶來源密鑰的標頭。 |
 | `ORIGIN_AUTH_SECRET_PREVIOUS` | 未設定 | 同樣接受，讓密鑰可以在不中斷服務的情況下輪替。 |
+| `CONSOLE_PROXY_SECRET` | 未設定 | 與 API 共用。設定後，並且在 Cloudflare 後面使用 `ORIGIN_AUTH_SECRET` 時，主控台會把每個瀏覽器的位址告訴 API，登入限制就能依瀏覽器計算，而不是整個主控台共用。 |
 | `DOCKER_BUILD` | 未設定 | `1` 會建置 Next.js 的 `standalone` 輸出。Dockerfile 會設定它。 |
 
 `NEXT_PUBLIC_WS_URL` 沿用舊版的名稱，當時主控台會對 API 開啟 WebSocket。現在主控台不開啟任何 WebSocket。
@@ -111,14 +116,14 @@ API_URL=http://localhost:8000 NEXT_PUBLIC_WS_URL=http://localhost:8000 npm run d
 
 ```mermaid
 flowchart LR
-  B["瀏覽器"] -- "頁面" --> C["主控台<br/><sub>Next.js · Cloud Run</sub>"]
+  B["瀏覽器"] -- "頁面" --> C["主控台<br/><sub>Next.js</sub>"]
   B -- "/gateway-api/*" --> C
-  C -- "rewrite" --> A["Eisoptric API<br/><sub>FastAPI · api.eisoptric.com</sub>"]
+  C -- "rewrite" --> A["MCP Gateway API<br/><sub>FastAPI</sub>"]
   G["AI Agent<br/><sub>MCP 用戶端</sub>"] -- "MCP over HTTP + OAuth<br/>/mcp" --> A
   A --> U["上游 MCP 伺服器"]
 ```
 
-**單一來源。** 瀏覽器只呼叫主控台自己的來源。`src/lib/api.ts` 把每個 API 請求送到 `/gateway-api/<path>`，再由 Next.js rewrite 轉送到 `API_URL`。因此 cookie 都是第一方 cookie，也不需要設定 CORS。產生政策時的 server-sent events 也走同一個 rewrite。主控台不開啟任何 WebSocket。Agent 從不與主控台通訊，而是直接呼叫 API 的 `/mcp` 端點。
+**單一來源。** 瀏覽器只呼叫主控台自己的來源。`src/lib/api.ts` 把每個 API 請求送到 `/gateway-api/<path>`，再由 Next.js rewrite 轉送到 `API_URL`。`src/proxy.ts` 只放行主控台會用到的 API 路徑；OAuth 頁面、`/mcp` 與平台管理路由在這裡一律回傳 `404`。因此 cookie 都是第一方 cookie，也不需要設定 CORS。產生政策時的 server-sent events 也走同一個 rewrite。主控台不開啟任何 WebSocket。Agent 從不與主控台通訊，而是直接呼叫 API 的 `/mcp` 端點。
 
 **在用戶端繪製的頁面。** 根 layout 在每個請求時繪製，讓每個回應都有自己的 CSP nonce（見下文）。頁面本身是 client component。`src/app/(console)/` 包含所有需要登入的頁面；它的 layout 以驗證關卡包住頁面：沒有 session 時導向 `/login?next=…`，管理員尚未設定通行金鑰或驗證器時導向 `/mfa`。
 
@@ -138,7 +143,7 @@ flowchart LR
 | `src/components/` | 依領域分類的介面：`layout`、`policies`、`tools`、`approvals`、`activity`、`account`、`settings`、`ui` |
 | `src/lib/` | API 用戶端（`api.ts`，依功能拆在 `api/` 底下）、i18n、密碼雜湊（`password.ts`）、payload 加密（`payload-crypto.ts`）、政策圖、MCP 目錄 |
 | `src/hooks/`、`src/stores/` | TanStack Query hook 與 zustand store |
-| `src/proxy.ts` | 來源檢查與每個請求的 CSP |
+| `src/proxy.ts`、`src/lib/edge.ts` | 來源檢查、API 路徑允許清單與每個請求的 CSP |
 
 這個版本的 Next.js 把 Middleware 改名為 Proxy，所以請求處理寫在 `src/proxy.ts`。它與舊版有不相容的變更；[`AGENTS.md`](AGENTS.md) 指向 `node_modules/next/dist/docs/` 中隨套件附帶的文件。
 
@@ -148,13 +153,13 @@ flowchart LR
 
 ### 內容安全政策（CSP）
 
-[`src/proxy.ts`](src/proxy.ts) 在每個頁面請求時執行。它產生一個隨機 nonce，放進請求（`x-nonce`），並設定 `Content-Security-Policy` 回應標頭：
+[`src/proxy.ts`](src/proxy.ts) 在靜態檔案以外的每個請求執行。對頁面，它會產生一個隨機 nonce，放進請求（`x-nonce`），並設定 `Content-Security-Policy` 回應標頭：
 
 - `script-src 'self' 'nonce-…' 'strict-dynamic' 'wasm-unsafe-eval'`：只執行帶有這個回應 nonce 的腳本，以及它們載入的腳本。允許 WebAssembly 是為了 Argon2id。開發模式另外加上 `'unsafe-eval'`。
 - `connect-src 'self'` 與 `NEXT_PUBLIC_WS_URL` 指定的 API 來源（開發模式另加 `localhost`）。
 - `object-src 'none'`、`frame-ancestors 'none'`、`frame-src 'none'`、`base-uri 'self'`、`form-action 'self'` 與同一個 API 來源（代理人登入的通行金鑰步驟會送到那裡），正式環境另加 `upgrade-insecure-requests`。
 
-根 layout 呼叫 `connection()`，讓每個頁面都在請求時繪製，Next.js 才能把 nonce 加到自己的腳本上；它也把 nonce 交給在 hydration 前執行的主題腳本。`_next/static` 下的靜態檔案、`/gateway-api` 與 `logo.png` 不經過 proxy。
+根 layout 呼叫 `connection()`，讓每個頁面都在請求時繪製，Next.js 才能把 nonce 加到自己的腳本上；它也把 nonce 交給在 hydration 前執行的主題腳本。`_next/static`、`favicon.ico` 與 `logo.png` 不經過 proxy。`/gateway-api` 下的 API 請求會經過來源檢查與路徑允許清單，但這裡不會加上 CSP：API 會自己設定標頭。
 
 `next.config.ts` 另外加上 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、關閉相機、麥克風、定位、付款、USB 與動作感測器的 `Permissions-Policy`，正式環境另加 `Strict-Transport-Security`。除了 `/connect-passkey` 以外，每個頁面還會送出 `Cross-Origin-Opener-Policy: same-origin-allow-popups`，其他來源的頁面即使開啟主控台，也拿不到它的視窗參照。`/connect-passkey` 不加，是因為 Agent 的登入流程會在 Agent 用戶端開啟的視窗裡經過這一頁。
 
@@ -162,7 +167,7 @@ flowchart LR
 
 ### 來源檢查
 
-在正式環境中，Cloud Run 服務只能經由前端入口存取。Proxy 會比對一個密鑰標頭（`ORIGIN_AUTH_SECRET`，以 SHA-256 摘要做固定時間比較），不符合時回傳 `403`；`/health` 不受限制，讓 Cloud Run 可以探測。
+在 Cloud Run 上，或任何設定了 `ORIGIN_AUTH_SECRET` 的環境，主控台只回應經由前端入口進來的請求。Proxy 會比對一個密鑰標頭（`ORIGIN_AUTH_SECRET`，以 SHA-256 摘要做固定時間比較），不符合時回傳 `403`；`/health` 不受限制，讓探測可以連到。
 
 ### Session
 
@@ -201,15 +206,15 @@ npm run lint    # ESLint（eslint-config-next）
 npx tsc --noEmit   # 嚴格型別檢查
 ```
 
-`npm test` 以 Node 內建的測試執行器跑單元測試：代理的白名單、密碼推導（含固定答案，套件更新不可能悄悄改變結果）、金鑰指紋，以及加解密與換密碼／換信箱時帶著金鑰走的流程（`fetch` 以一張回應表取代）。目前沒有瀏覽器測試。
+`npm test` 以 Node 內建的測試執行器跑單元測試：代理的白名單、密碼推導（含固定答案，套件更新不可能悄悄改變結果）、金鑰指紋，以及加解密與換密碼／換信箱時帶著金鑰走的流程（`fetch` 以一張回應表取代）、政策編輯器的狀態、兩種語言，以及一些小工具函式。目前沒有瀏覽器測試。
 
 [Check workflow](.github/workflows/check.yml) 在每次推送到 `main` 與每個 pull request 時執行：[gitleaks](https://github.com/gitleaks/gitleaks) 秘密掃描、`npm ci`、正式環境相依套件稽核、lint、型別檢查、測試與正式建置。Dependabot 每週更新 npm 套件、GitHub Actions 與 Docker 基底映像。
 
-每個使用者看得到的字串都要同時加進 `messages.ts` 的 `en` 與 `zh`；每個新的控制項都要以這些訊息提供輔助使用名稱。`README.md` 與 `README_ZH.md` 一起修改。
+每個使用者看得到的字串都要同時加進 `src/lib/i18n/messages/` 的 `en.ts` 與 `zh.ts`；每個新的控制項都要以這些訊息提供輔助使用名稱。`README.md` 與 `README_ZH.md` 一起修改。
 
 ## 部署
 
-推送到 `main` 時會建置 `linux/amd64` 映像檔、推送到 Artifact Registry，並以 Workload Identity Federation 驗證，把該映像檔摘要部署到 Cloud Run 的 `3000` 埠（[workflow](.github/workflows/deploy-cloud-run.yml)）。Repository 的 secrets 與變數，以及部署順序（先部署 API），見 [`DEPLOY.md`](DEPLOY.md)。
+[部署 workflow](.github/workflows/deploy-cloud-run.yml) 是 Eisoptric 託管服務當時使用的。它只有手動啟動時才會執行（**Actions → Deploy Frontend to Cloud Run → Run workflow**，在 `main` 上）；推送到 `main` 不會部署。它會建置 `linux/amd64` 映像檔、推送到 Artifact Registry，並以 Workload Identity Federation 驗證，把該映像檔摘要部署到 Cloud Run 的 `3000` 埠。請先把 workflow 開頭的 `API_URL` 改成你自己的 API。Repository 的 secrets 與變數，以及部署順序（先部署 API），見 [`DEPLOY.md`](DEPLOY.md)。
 
 ## 已知限制
 
@@ -219,6 +224,7 @@ npx tsc --noEmit   # 嚴格型別檢查
 - MCP 登入進行中，離開頁面或在自訂表單切換分頁，主控台就會停止輪詢。API 端仍會完成登入，重新整理就看得到結果。
 - 如果提供方回呼帶的 state API 認不出來，主控台就無法對應到這次登入，會一直等到 15 分鐘逾時。
 - 已經匯出組織私鑰的成員，在權限被撤銷之後仍保有那份副本。
+- 程式碼中預設的 API 位址（`next.config.ts`、`src/lib/ws.ts`、`docker-compose.yml`）是已關閉的託管 API；`/trust` 與 `security.txt` 寫的是 Eisoptric 的聯絡信箱。
 - 沒有瀏覽器測試。passkey 登入與重新驗證、提供方的登入視窗，以及用真實 MCP 提供方登入，都沒有在瀏覽器裡完整跑過。
 - 主控台對外的 uptime 檢查改由後端 repository 建立的 Cloud Monitoring 檢查負責（[Uptime checks from Cloud Monitoring](https://github.com/eisoptric/MCP-gateway-backend/blob/main/infra/gcp/README.md#uptime-checks-from-cloud-monitoring)）。Cloudflare 的 Bot Fight Mode 會放行 Google 的探測，目前是推論，尚未實際看到。
 
