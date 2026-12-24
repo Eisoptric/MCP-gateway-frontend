@@ -105,7 +105,7 @@ Put it behind a reverse proxy that terminates TLS: the production build tells br
 | `ORIGIN_AUTH_SECRET` | unset | When set, every request except `/health` must carry this value in the origin header, or it gets `403`. On Cloud Run (`K_SERVICE` set) the console refuses every request until it is set. |
 | `ORIGIN_AUTH_HEADER` | `x-eisoptric-origin-auth` | The header that carries the origin secret. |
 | `ORIGIN_AUTH_SECRET_PREVIOUS` | unset | Also accepted, so the secret can be rotated without downtime. |
-| `CONSOLE_PROXY_SECRET` | unset | Shared with the API. With it, and with `ORIGIN_AUTH_SECRET` behind Cloudflare, the console tells the API each browser's address, so sign-in limits are counted per browser and not for the console as a whole. Required wherever `ORIGIN_AUTH_SECRET` or `K_SERVICE` is set: without it, or without the address Cloudflare reports, the console answers every `/gateway-api/*` request with `503`. |
+| `CONSOLE_PROXY_SECRET` | unset | Shared with the API. With it, and with `ORIGIN_AUTH_SECRET` behind Cloudflare, the console tells the API each browser's address, so sign-in limits are counted per browser and not for the console as a whole. Required wherever `ORIGIN_AUTH_SECRET` or `K_SERVICE` is set: without it, or without a browser address in `CF-Connecting-IP` ([Origin check](#origin-check)), the console answers every `/gateway-api/*` request with `503`. |
 | `DOCKER_BUILD` | unset | `1` builds Next.js's `standalone` output. The Dockerfile sets it. |
 
 `NEXT_PUBLIC_WS_URL` keeps its name from an earlier version, when the console opened WebSockets to the API. It no longer opens any.
@@ -168,6 +168,8 @@ When the console opens a provider's sign-in window to connect an MCP server, it 
 ### Origin check
 
 On Cloud Run, or wherever `ORIGIN_AUTH_SECRET` is set, the console answers only requests that came through the front door. The proxy compares a secret header (`ORIGIN_AUTH_SECRET`, compared as SHA-256 digests in constant time) and answers `403` otherwise; `/health` is exempt so a probe can reach it.
+
+Once that check is on, the console reads the browser's address from the `CF-Connecting-IP` header and from nothing else; `X-Forwarded-For` is not read. Cloudflare sets that header on every request. Behind any other reverse proxy, have the proxy set `CF-Connecting-IP` to the client's address and replace whatever the client sent, because a value passed through from the client would let anyone choose the address their sign-in attempts are counted under. When the header is missing or is not an IP address, the console answers every `/gateway-api/*` request with `503`, even with `CONSOLE_PROXY_SECRET` set.
 
 ### Sessions
 
