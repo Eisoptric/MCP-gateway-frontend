@@ -12,6 +12,11 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** Validates and returns the canonical hex representation of a public key. */
+export function normalizePublicKey(publicKeyHex: string): string {
+  return [...hexToBytes(publicKeyHex)].map((item) => item.toString(16).padStart(2, "0")).join("");
+}
+
 export async function fingerprintOfBytes(publicKey: Uint8Array): Promise<string> {
   const copy = new Uint8Array(new ArrayBuffer(publicKey.byteLength));
   copy.set(publicKey);

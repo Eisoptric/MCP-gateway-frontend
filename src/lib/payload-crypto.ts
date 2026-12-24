@@ -1,7 +1,7 @@
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ApiError, changePassword, confirmEmailChange, revealActivity, fetchAssistRequests, fetchMemberBackup, fetchMemberRewrap, fetchPayloadBackup, fetchPayloadKeys, registerMemberPayloadKey, submitMemberRewrap, type PasswordBackup, type PayloadEnvelope, type RecoveryBackup, type AssistRequest } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
-import { fingerprintOf, fingerprintOfBytes } from "@/lib/fingerprint";
+import { fingerprintOfBytes, normalizePublicKey } from "@/lib/fingerprint";
 import { requestKeyUnlock } from "@/lib/key-unlock";
 import { legacyWrapMaterial, memberWrapMaterial } from "@/lib/password";
 
@@ -331,8 +331,6 @@ export class MemberFingerprintMismatch extends Error {
   }
 }
 
-const publicKeyFingerprint = fingerprintOf;
-
 /**
  * The fingerprint of the member key this browser holds, or null when none is held.
  *
@@ -350,11 +348,15 @@ export async function helpMemberAccess(request: AssistRequest) {
   const orgPrivate = organizationKey();
   if (!orgId || (!mine && !orgPrivate)) throw new Error("organization key is locked");
   const fresh = await fetchAssistRequests();
-  const registered = fresh.requests.find((item) => item.member_key_id === request.member_key_id);
-  if (!registered) throw new MemberFingerprintMismatch();
-  const presented = await publicKeyFingerprint(request.public_key);
-  const expected = await publicKeyFingerprint(registered.public_key);
-  if (presented !== expected) throw new MemberFingerprintMismatch();
+  const registered = fresh.requests.filter((item) => item.member_key_id === request.member_key_id);
+  if (registered.length !== 1 || registered[0].user_id !== request.user_id) throw new MemberFingerprintMismatch();
+  let recipientPublicKey: string;
+  try {
+    recipientPublicKey = normalizePublicKey(request.public_key);
+    if (recipientPublicKey !== normalizePublicKey(registered[0].public_key)) throw new MemberFingerprintMismatch();
+  } catch {
+    throw new MemberFingerprintMismatch();
+  }
   let cursor: string | null | undefined = null;
   let seen = 0;
   let granted = 0;
@@ -386,7 +388,7 @@ export async function helpMemberAccess(request: AssistRequest) {
         id: item.id,
         type: item.type,
         wrapped_dek: await wrapSecret(
-          request.public_key,
+          recipientPublicKey,
           opened,
           encoder.encode(`dek\n${orgId}\n${request.member_key_id}\n${item.id}\n${item.type}`),
         ),
