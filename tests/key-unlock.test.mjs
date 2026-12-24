@@ -6,7 +6,19 @@ const { attachKeyUnlockDialog, keyUnlockRequested, requestKeyUnlock, settleKeyUn
 );
 const crypto = await import("../src/lib/payload-crypto.ts");
 const { useAuthStore } = await import("../src/stores/auth-store.ts");
-const { MemberKeyPasswordError, clearMemberKey, generateMlKem, bytesToHex, memberKey, passwordBackup, reopenMemberKey, decryptHeldEnvelope } = crypto;
+const {
+  MemberFingerprintMismatch,
+  MemberKeyPasswordError,
+  bytesToHex,
+  clearMemberKey,
+  decryptHeldEnvelope,
+  generateMlKem,
+  holdMemberKey,
+  memberKey,
+  passwordBackup,
+  reopenMemberKey,
+  unlockMemberKey,
+} = crypto;
 
 const USER = { id: "user_1", email: "member@example.com", name: "Member", status: "active" };
 
@@ -66,6 +78,38 @@ test("the unlock password opens the stored key, and a wrong one never replaces i
     net.restore();
     clearMemberKey();
   }
+});
+
+test("a substituted backup public key is rejected before unlock can hold or replace it", async () => {
+  useAuthStore.setState({ token: "t", user: USER, org: { id: "org_1", name: "Org" } });
+  clearMemberKey();
+  const member = await generateMlKem();
+  const attacker = await generateMlKem();
+  const backup = await passwordBackup("correct horse", USER.id, member.privateKey, USER.email);
+  const net = stubFetch({
+    "GET /org/payload-keys/member/backup": { ...backup, member_key_id: "mk_attacker", public_key: bytesToHex(attacker.publicKey) },
+  });
+  try {
+    await assert.rejects(unlockMemberKey("correct horse"), MemberFingerprintMismatch);
+    assert.equal(memberKey(), null);
+    assert.deepEqual(net.calls, ["GET /org/payload-keys/member/backup"]);
+    await assert.rejects(reopenMemberKey("correct horse"), MemberFingerprintMismatch);
+    assert.equal(memberKey(), null);
+  } finally {
+    net.restore();
+    clearMemberKey();
+  }
+});
+
+test("the held member key accepts only its matching public key", async () => {
+  clearMemberKey();
+  const member = await generateMlKem();
+  const attacker = await generateMlKem();
+  assert.throws(() => holdMemberKey(member.privateKey, attacker.publicKey, "mk_1"), MemberFingerprintMismatch);
+  assert.equal(memberKey(), null);
+  holdMemberKey(member.privateKey, member.publicKey, "mk_1");
+  assert.deepEqual(memberKey()?.publicKey, member.publicKey);
+  clearMemberKey();
 });
 
 test("a member with no stored key gets the API's 404, and nothing is created", async () => {

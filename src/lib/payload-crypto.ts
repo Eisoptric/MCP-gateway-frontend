@@ -9,6 +9,7 @@ const encoder = new TextEncoder();
 const WRAP_INFO = encoder.encode("eisoptric-payload-mlkem1024-v1");
 const RECOVERY_INFO = encoder.encode("eisoptric-recovery-v1");
 const WRAP_VERSION = 2;
+const MEMBER_PUBLIC_KEY_BYTES = ml_kem1024.lengths.publicKey ?? 1568;
 const KEM_CIPHERTEXT_BYTES = ml_kem1024.lengths.cipherText ?? 1568;
 const SHA384_ZERO_SALT = new Uint8Array(48);
 const SHA256_ZERO_SALT = new Uint8Array(32);
@@ -24,11 +25,41 @@ type HeldMemberKey = { privateKey: Uint8Array; publicKey: Uint8Array; memberKeyI
 
 let heldMember: HeldMemberKey | null = null;
 
+export class MemberFingerprintMismatch extends Error {
+  constructor() {
+    super("member public key fingerprint does not match");
+  }
+}
+
+function decodeMemberPublicKey(publicKeyHex: string) {
+  if (publicKeyHex.length !== MEMBER_PUBLIC_KEY_BYTES * 2 || !/^[0-9a-f]+$/i.test(publicKeyHex)) {
+    throw new MemberFingerprintMismatch();
+  }
+  return hexToBytes(publicKeyHex);
+}
+
+/** Proves that a public key belongs to this private key before either can become trusted state. */
+function assertMemberKeyPair(privateKey: Uint8Array, publicKey: Uint8Array) {
+  try {
+    if (publicKey.length !== MEMBER_PUBLIC_KEY_BYTES) throw new MemberFingerprintMismatch();
+    const { cipherText, sharedSecret } = ml_kem1024.encapsulate(publicKey);
+    const opened = ml_kem1024.decapsulate(cipherText, privateKey);
+    if (opened.length !== sharedSecret.length) throw new MemberFingerprintMismatch();
+    let different = 0;
+    for (let index = 0; index < opened.length; index += 1) different |= opened[index] ^ sharedSecret[index];
+    if (different !== 0) throw new MemberFingerprintMismatch();
+  } catch (error) {
+    if (error instanceof MemberFingerprintMismatch) throw error;
+    throw new MemberFingerprintMismatch();
+  }
+}
+
 function dropStoredMemberKey() {
   if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(SESSION_KEY);
 }
 
 export function holdMemberKey(privateKey: Uint8Array, publicKey: Uint8Array, memberKeyId: string) {
+  assertMemberKeyPair(privateKey, publicKey);
   heldMember = { privateKey, publicKey, memberKeyId };
   dropStoredMemberKey();
 }
@@ -325,11 +356,6 @@ export async function unlockOrganizationKey(recoveryHex: string) {
   holdOrganizationKey(privateKey, hexToBytes(status.public_key));
 }
 
-export class MemberFingerprintMismatch extends Error {
-  constructor() {
-    super("member public key fingerprint does not match");
-  }
-}
 
 /**
  * The fingerprint of the member key this browser holds, or null when none is held.
@@ -414,9 +440,10 @@ export async function unlockMemberKey(password: string) {
   try {
     const backup = await fetchMemberBackup();
     const privateKey = await openPasswordBackup(password, userId, backup, email);
-    holdMemberKey(privateKey, hexToBytes(backup.public_key), backup.member_key_id);
+    holdMemberKey(privateKey, decodeMemberPublicKey(backup.public_key), backup.member_key_id);
     if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("eisoptric-member-rewrap");
   } catch (error) {
+    if (error instanceof MemberFingerprintMismatch) throw error;
     if (error instanceof ApiError && error.status !== 404) throw error;
     const missing = error instanceof ApiError && error.status === 404;
     const { publicKey, privateKey } = await generateMlKem();
@@ -456,7 +483,7 @@ export async function reopenMemberKey(password: string) {
   } catch {
     throw new MemberKeyPasswordError();
   }
-  holdMemberKey(privateKey, hexToBytes(backup.public_key), backup.member_key_id);
+  holdMemberKey(privateKey, decodeMemberPublicKey(backup.public_key), backup.member_key_id);
 }
 
 type CarriedKey = { backup: PasswordBackup; privateKey: Uint8Array; publicKey: Uint8Array; memberKeyId: string };
@@ -486,10 +513,12 @@ async function rewrapMemberKey(password: string, email: string, nextPassword: st
     if (held && held.memberKeyId === stored.member_key_id) privateKey = held.privateKey;
   }
   if (!privateKey) return null;
+  const publicKey = decodeMemberPublicKey(stored.public_key);
+  assertMemberKeyPair(privateKey, publicKey);
   return {
     backup: await passwordBackup(nextPassword, userId, privateKey, nextEmail),
     privateKey,
-    publicKey: hexToBytes(stored.public_key),
+    publicKey,
     memberKeyId: stored.member_key_id,
   };
 }
