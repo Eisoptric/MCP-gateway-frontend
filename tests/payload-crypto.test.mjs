@@ -12,7 +12,10 @@ const {
   dekProof,
   generateMlKem,
   hexToBytes,
+  helpMemberAccess,
+  holdOrganizationKey,
   memberKey,
+  MemberFingerprintMismatch,
   openPasswordBackup,
   openRecoveryBackup,
   passwordBackup,
@@ -191,4 +194,51 @@ test("hex helpers round-trip", () => {
   const bytes = Uint8Array.from([0, 1, 15, 16, 255]);
   assert.equal(bytesToHex(bytes), "00010f10ff");
   assert.deepEqual(hexToBytes("00010f10ff"), bytes);
+});
+
+test("member assistance preserves one exact normalized key registration", async () => {
+  signIn();
+  holdOrganizationKey(Uint8Array.of(1));
+  const publicKey = "ab".repeat(1568);
+  const request = { user_id: "member_1", name: "Member", member_key_id: "mpk_1", public_key: publicKey.toUpperCase() };
+  const { calls, restore } = stubFetch({
+    "GET /org/payload-keys/member/assist": { requests: [{ ...request, public_key: `  ${publicKey}  ` }] },
+    "GET /org/payload-keys/member/rewrap?member_key_id=mpk_1": { records: [], next_cursor: null },
+  });
+  try {
+    await helpMemberAccess(request);
+    assert.deepEqual(calls.map((call) => call.key), [
+      "GET /org/payload-keys/member/assist",
+      "GET /org/payload-keys/member/rewrap?member_key_id=mpk_1",
+    ]);
+  } finally {
+    restore();
+    holdOrganizationKey(null);
+  }
+});
+
+test("member assistance rejects duplicate, rebound, and reassigned registrations", async () => {
+  signIn();
+  holdOrganizationKey(Uint8Array.of(1));
+  const publicKey = "ab".repeat(1568);
+  const otherKey = "cd".repeat(1568);
+  const request = { user_id: "member_1", name: "Member", member_key_id: "mpk_1", public_key: publicKey };
+  const unsafeLists = [
+    [{ ...request, public_key: otherKey }],
+    [request, { ...request, public_key: otherKey }],
+    [{ ...request, user_id: "member_2" }],
+  ];
+  try {
+    for (const requests of unsafeLists) {
+      const { calls, restore } = stubFetch({ "GET /org/payload-keys/member/assist": { requests } });
+      try {
+        await assert.rejects(helpMemberAccess(request), MemberFingerprintMismatch);
+        assert.deepEqual(calls.map((call) => call.key), ["GET /org/payload-keys/member/assist"]);
+      } finally {
+        restore();
+      }
+    }
+  } finally {
+    holdOrganizationKey(null);
+  }
 });

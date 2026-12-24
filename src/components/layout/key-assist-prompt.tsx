@@ -4,27 +4,33 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { fetchAssistRequests, type AssistRequest } from "@/lib/api";
-import { fingerprintOf, formatFingerprint } from "@/lib/fingerprint";
+import { assistConfirmationTarget, isAssistConfirmed, type AssistConfirmation } from "@/lib/assist-confirmation";
+import { fingerprintOf, formatFingerprint, normalizePublicKey } from "@/lib/fingerprint";
 import { useI18n } from "@/lib/i18n";
 import { MemberFingerprintMismatch, helpMemberAccess, ignoredAssists, ignoreAssist, unlockOrganizationKey } from "@/lib/payload-crypto";
 import { useAuthStore } from "@/stores/auth-store";
 
 export function KeyAssistPrompt({ refreshKey = 0 }: { refreshKey?: number }) {
+  const helperUserId = useAuthStore((state) => state.user?.id ?? "");
+  const organizationId = useAuthStore((state) => state.org?.id ?? "");
+  if (!helperUserId || !organizationId) return null;
+  // A refresh or authenticated identity change remounts the queue, invalidating every prior confirmation.
+  const identity = JSON.stringify([helperUserId, organizationId, refreshKey]);
+  return <KeyAssistQueue key={identity} helperUserId={helperUserId} organizationId={organizationId} />;
+}
+
+function KeyAssistQueue({ helperUserId, organizationId }: { helperUserId: string; organizationId: string }) {
   const { t } = useI18n();
-  const userId = useAuthStore((state) => state.user?.id);
   const [requests, setRequests] = useState<AssistRequest[]>([]);
   const [recovery, setRecovery] = useState("");
   const [failed, setFailed] = useState(false);
   const [mismatch, setMismatch] = useState(false);
-  const [digest, setDigest] = useState<{ key: string; fingerprint: string } | null>(null);
+  const [digest, setDigest] = useState<{ key: string; publicKey: string; fingerprint: string } | null>(null);
   const [pending, setPending] = useState(false);
-  // Which request the helper confirmed out of band. Helping hands this key every record, so the
-  // server's own list is not proof enough that the key belongs to the colleague.
-  const [confirmedKey, setConfirmedKey] = useState("");
+  const [confirmation, setConfirmation] = useState<AssistConfirmation | null>(null);
   const current = requests[0];
 
   useEffect(() => {
-    if (!userId) return;
     let cancel = false;
     void fetchAssistRequests()
       .then((result) => {
@@ -38,19 +44,21 @@ export function KeyAssistPrompt({ refreshKey = 0 }: { refreshKey?: number }) {
     return () => {
       cancel = true;
     };
-  }, [userId, refreshKey]);
+  }, [helperUserId, organizationId]);
 
   // The fingerprint is kept with the key it was computed from, so a stale one is never shown for the next request.
   const publicKey = current?.public_key ?? "";
   const fingerprint = digest?.key === publicKey ? digest.fingerprint : "";
-  const confirmed = Boolean(current) && confirmedKey === current?.member_key_id;
+  const normalizedPublicKey = digest?.key === publicKey ? digest.publicKey : "";
+  const confirmationTarget = assistConfirmationTarget(helperUserId, organizationId, current, normalizedPublicKey, fingerprint);
+  const confirmed = isAssistConfirmed(confirmation, confirmationTarget);
   useEffect(() => {
     if (!publicKey) return;
     let cancel = false;
     // Computed here from the key the server sent, the same way the member's own browser computes theirs.
     void fingerprintOf(publicKey)
       .then((value) => {
-        if (!cancel) setDigest({ key: publicKey, fingerprint: value });
+        if (!cancel) setDigest({ key: publicKey, publicKey: normalizePublicKey(publicKey), fingerprint: value });
       })
       .catch(() => {
         // Not a key at all. With no fingerprint the confirmation and Agree stay off.
@@ -64,7 +72,9 @@ export function KeyAssistPrompt({ refreshKey = 0 }: { refreshKey?: number }) {
   function dismiss() {
     if (!current) return;
     ignoreAssist(current.member_key_id);
+    setConfirmation(null);
     setFailed(false);
+    setMismatch(false);
     setRecovery("");
     setRequests((items) => items.slice(1));
   }
@@ -73,6 +83,7 @@ export function KeyAssistPrompt({ refreshKey = 0 }: { refreshKey?: number }) {
   // remembered, so it is asked again on the next visit; the colleague keeps waiting meanwhile.
   function later() {
     if (!current) return;
+    setConfirmation(null);
     setFailed(false);
     setMismatch(false);
     setRecovery("");
@@ -80,14 +91,21 @@ export function KeyAssistPrompt({ refreshKey = 0 }: { refreshKey?: number }) {
   }
 
   async function agree() {
-    if (!current || !confirmed || !fingerprint) return;
+    if (!current || !confirmationTarget || !isAssistConfirmed(confirmation, confirmationTarget)) return;
+    const approved = confirmationTarget;
+    // Every attempt consumes the confirmation, including failures, so retrying always requires a new check.
+    setConfirmation(null);
     setPending(true);
     setFailed(false);
     setMismatch(false);
     try {
       if (recovery.trim()) await unlockOrganizationKey(recovery);
       setRecovery("");
-      await helpMemberAccess(current);
+      const auth = useAuthStore.getState();
+      if (auth.user?.id !== approved.helperUserId || auth.org?.id !== approved.organizationId) {
+        throw new MemberFingerprintMismatch();
+      }
+      await helpMemberAccess({ ...current, public_key: approved.publicKey });
       setRequests((items) => items.slice(1));
     } catch (error) {
       if (error instanceof MemberFingerprintMismatch) setMismatch(true);
@@ -131,7 +149,7 @@ export function KeyAssistPrompt({ refreshKey = 0 }: { refreshKey?: number }) {
             className="mt-0.5"
             checked={confirmed}
             disabled={!fingerprint}
-            onChange={(event) => setConfirmedKey(event.target.checked && current ? current.member_key_id : "")}
+            onChange={(event) => setConfirmation(event.target.checked ? confirmationTarget : null)}
           />
           <span>{t("activity.assistConfirm", { name: current?.name ?? "" })}</span>
         </label>
