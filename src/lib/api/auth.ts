@@ -1,5 +1,5 @@
 import { useAuthStore } from "@/lib/auth";
-import { legacyLoginVerifier, loginVerifier } from "@/lib/password";
+import { loginVerifier } from "@/lib/password";
 import { localeRevisionNow, localeSavePending, useLocaleStore } from "@/stores/locale-store";
 import type {
   PublicKeyCredentialCreationOptionsJSON,
@@ -60,20 +60,13 @@ async function finishLogin(result: LoginResponse & Partial<LoginChallenge>): Pro
 
 export async function login(email: string, password: string): Promise<LoginResponse | LoginChallenge> {
   const verifier = await loginVerifier(password, email);
-  const body = { email, password: verifier, locale: useLocaleStore.getState().locale };
-  const submit = async (extra: { legacy_v1?: string; legacy_password?: string } = {}) =>
-    finishLogin(
-      await post<LoginResponse & Partial<LoginChallenge>>("/auth/login", { ...body, ...extra }, false),
-    );
-  try {
-    return await submit();
-  } catch (error) {
-    // Until the legacy deadline every failed sign-in carries this hint, whatever the address, so
-    // it says nothing about the account. Both older proofs go in one retry; the server tells a
-    // legacy account apart only once one of them matches.
-    if (!(error instanceof ApiError) || !error.migration) throw error;
-    return submit({ legacy_v1: await legacyLoginVerifier(password), legacy_password: password });
-  }
+  return finishLogin(
+    await post<LoginResponse & Partial<LoginChallenge>>(
+      "/auth/login",
+      { email, password: verifier, locale: useLocaleStore.getState().locale },
+      false,
+    ),
+  );
 }
 
 export async function requestSignupCode(name: string, email: string, password: string) {
