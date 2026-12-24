@@ -1,4 +1,5 @@
 import { useAuthStore } from "@/lib/auth";
+import { broadcastLogout, clearSessionMemory } from "@/lib/session-sync";
 
 export const API_BASE = "/gateway-api";
 
@@ -93,8 +94,14 @@ async function send(path: string, init?: RequestInit, auth = true): Promise<Resp
     cache: "no-store",
   });
 
-  if (response.status === 401 && auth && path !== "/auth/login" && path !== "/auth/me") {
-    useAuthStore.getState().clear();
+  if (response.status === 401 && auth && path !== "/auth/login") {
+    clearSessionMemory();
+    try {
+      useAuthStore.getState().clear();
+    } catch {
+      // The broadcast and full reload below remain the authoritative teardown fallback.
+    }
+    broadcastLogout();
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full reload on an expired session drops every cached query of the old account
       window.location.assign("/login");

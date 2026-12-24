@@ -4,6 +4,7 @@ import { useAuthStore } from "@/lib/auth";
 import { fingerprintOf, fingerprintOfBytes } from "@/lib/fingerprint";
 import { requestKeyUnlock } from "@/lib/key-unlock";
 import { legacyWrapMaterial, memberWrapMaterial } from "@/lib/password";
+import { registerSessionCleanup } from "@/lib/session-sync";
 
 const encoder = new TextEncoder();
 const WRAP_INFO = encoder.encode("eisoptric-payload-mlkem1024-v1");
@@ -25,7 +26,11 @@ type HeldMemberKey = { privateKey: Uint8Array; publicKey: Uint8Array; memberKeyI
 let heldMember: HeldMemberKey | null = null;
 
 function dropStoredMemberKey() {
-  if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(SESSION_KEY);
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Storage policy must not prevent the in-memory key references from being cleared.
+  }
 }
 
 export function holdMemberKey(privateKey: Uint8Array, publicKey: Uint8Array, memberKeyId: string) {
@@ -54,6 +59,11 @@ export function holdOrganizationKey(key: Uint8Array | null, publicKey?: Uint8Arr
 export function organizationKey() {
   return organizationPrivate;
 }
+
+registerSessionCleanup(() => {
+  clearMemberKey();
+  holdOrganizationKey(null);
+});
 
 export function bytesToHex(bytes: Uint8Array) {
   return [...bytes].map((item) => item.toString(16).padStart(2, "0")).join("");
