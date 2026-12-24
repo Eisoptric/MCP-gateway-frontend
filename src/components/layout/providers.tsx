@@ -4,8 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useAuthStore } from "@/lib/auth";
 import { useShownLocale } from "@/lib/i18n";
+import { clearSessionMemory, subscribeSessionChanges } from "@/lib/session-sync";
 import { useLocaleStore } from "@/stores/locale-store";
 
 export function Providers({ children, nonce }: { children: ReactNode; nonce?: string }) {
@@ -20,12 +23,43 @@ export function Providers({ children, nonce }: { children: ReactNode; nonce?: st
         },
       })
   );
+  const [sessionInvalidated, setSessionInvalidated] = useState(false);
+
+  useEffect(
+    () =>
+      subscribeSessionChanges(() => {
+        const auth = useAuthStore.getState();
+
+        clearSessionMemory();
+        flushSync(() => {
+          // Unmount the entire identity-bound tree so component-local plaintext is destroyed
+          // before navigation begins, even if the new document is slow to arrive.
+          setSessionInvalidated(true);
+        });
+        try {
+          queryClient.clear();
+        } catch {
+          // The forced unmount and replacement still destroy this tab's cache object.
+        }
+        try {
+          auth.clear();
+        } catch {
+          // Persisted-storage failure must not leave the old identity-bound tree visible.
+        }
+        // A full replacement also discards any module state that was not registered above.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.replace("/login");
+      }),
+    [queryClient],
+  );
 
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} nonce={nonce}>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delay={200}>
-          <LocaleDocument>{children}</LocaleDocument>
+          <LocaleDocument>
+            {sessionInvalidated ? <div className="min-h-screen bg-background" /> : children}
+          </LocaleDocument>
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

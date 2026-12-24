@@ -1,5 +1,10 @@
 import { useAuthStore } from "@/lib/auth";
 import { loginVerifier } from "@/lib/password";
+import {
+  broadcastIdentityChange,
+  broadcastLogout,
+  clearSessionMemory,
+} from "@/lib/session-sync";
 import { localeRevisionNow, localeSavePending, useLocaleStore } from "@/stores/locale-store";
 import type {
   PublicKeyCredentialCreationOptionsJSON,
@@ -37,12 +42,29 @@ export function toAuthSession(token: string | null, user: AuthUserResponse) {
   };
 }
 
+function setAuthSession(session: ReturnType<typeof toAuthSession>) {
+  const current = useAuthStore.getState();
+  const identityChanged = current.user?.id !== session.user.id || current.org?.id !== session.org.id;
+  current.setSession(session);
+  if (identityChanged) broadcastIdentityChange(session.user.id, session.org.id);
+}
+
+function clearAuthSession() {
+  clearSessionMemory();
+  try {
+    useAuthStore.getState().clear();
+  } catch {
+    // Cross-tab invalidation must still run when persisted storage is unavailable.
+  }
+  broadcastLogout();
+}
+
 async function establishSession(result: LoginResponse) {
-  useAuthStore.getState().setSession(toAuthSession(null, result.user));
+  setAuthSession(toAuthSession(null, result.user));
   try {
     await fetchMe();
   } catch {
-    useAuthStore.getState().setSession(toAuthSession(result.token ?? null, result.user));
+    setAuthSession(toAuthSession(result.token ?? null, result.user));
   }
 }
 
@@ -135,23 +157,19 @@ export async function logout() {
   try {
     await post<void>("/auth/logout");
   } finally {
-    const { clearMemberKey, holdOrganizationKey } = await import("@/lib/payload-crypto");
-    // Both private keys live only in memory. Drop them so the next person on this tab cannot use them.
-    clearMemberKey();
-    holdOrganizationKey(null);
-    useAuthStore.getState().clear();
+    clearAuthSession();
   }
 }
 
 export async function updateProfile(body: { name: string; email: string }) {
   const user = await patch<AuthUserResponse>("/auth/me", body);
-  useAuthStore.getState().setSession(toAuthSession(useAuthStore.getState().token, user));
+  setAuthSession(toAuthSession(useAuthStore.getState().token, user));
   return user;
 }
 
 export async function updatePersonalPhoto(photo: string | null) {
   const user = await patch<AuthUserResponse>("/auth/me/photo", { photo });
-  useAuthStore.getState().setSession(toAuthSession(useAuthStore.getState().token, user));
+  setAuthSession(toAuthSession(useAuthStore.getState().token, user));
   return user;
 }
 
@@ -166,7 +184,7 @@ export function confirmTotp(code: string) {
 export async function fetchMe() {
   const revision = localeRevisionNow();
   const user = await get<AuthUserResponse>("/auth/me");
-  useAuthStore.getState().setSession(toAuthSession(useAuthStore.getState().token, user));
+  setAuthSession(toAuthSession(useAuthStore.getState().token, user));
   if (user.locale && revision === localeRevisionNow() && !localeSavePending()) {
     useLocaleStore.getState().setLocale(user.locale.toLowerCase().startsWith("en") ? "en" : "zh");
   }
@@ -296,7 +314,7 @@ export async function confirmEmailChange(
         }
       : {}),
   });
-  useAuthStore.getState().setSession(toAuthSession(useAuthStore.getState().token, user));
+  setAuthSession(toAuthSession(useAuthStore.getState().token, user));
   return user;
 }
 
