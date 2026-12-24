@@ -5,6 +5,7 @@ const crypto = await import("../src/lib/payload-crypto.ts");
 const { useAuthStore } = await import("../src/stores/auth-store.ts");
 const { loginVerifier } = await import("../src/lib/password.ts");
 const {
+  MemberFingerprintMismatch,
   bytesToHex,
   changePasswordKeepingKey,
   clearMemberKey,
@@ -115,6 +116,28 @@ test("changing the password sends the member key wrapped for the new password", 
   // The tab keeps the key, so nothing has to be unlocked again.
   assert.equal(memberKey().memberKeyId, "mpk_1");
   assert.deepEqual(memberKey().privateKey, privateKey);
+});
+
+test("changing the password rejects substituted member metadata before sending the change", async () => {
+  signIn();
+  clearMemberKey();
+  const member = await generateMlKem();
+  const attacker = await generateMlKem();
+  const stored = await passwordBackup("correct horse", USER.id, member.privateKey, USER.email);
+  const { calls, restore } = stubFetch({
+    "GET /org/payload-keys/member/backup": {
+      ...stored,
+      member_key_id: "mpk_attacker",
+      public_key: bytesToHex(attacker.publicKey),
+    },
+  });
+  try {
+    await assert.rejects(changePasswordKeepingKey("correct horse", "battery staple"), MemberFingerprintMismatch);
+  } finally {
+    restore();
+  }
+  assert.deepEqual(calls.map((call) => call.key), ["GET /org/payload-keys/member/backup"]);
+  assert.equal(memberKey(), null);
 });
 
 test("a member with no key changes the password without sending a backup", async () => {
