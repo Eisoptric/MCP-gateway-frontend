@@ -55,17 +55,18 @@ test("an account with emailed codes sends the code with the password at step-up"
   assert.match(sent[0].body.password, /^v2\./);
 });
 
-test("a hinted sign-in failure is retried once with both legacy proofs", async () => {
-  const calls = recordFetch([
-    () => json(401, { detail: { message: "Invalid email or password", migration: "v1" } }),
-    () => json(401, { detail: "Invalid email or password" }),
-  ]);
-  await assert.rejects(login("member@example.com", "correct horse"), (error) => error instanceof ApiError && error.status === 401);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].body.legacy_v1, undefined);
-  assert.equal(calls[0].body.legacy_password, undefined);
-  assert.match(calls[1].body.legacy_v1, /^v1\.[0-9a-f]{64}$/);
-  assert.equal(calls[1].body.legacy_password, "correct horse");
+test("unauthenticated migration hints never make sign-in send legacy proofs", async () => {
+  for (const migration of ["v1", "password", true]) {
+    const calls = recordFetch([
+      () => json(401, { detail: { message: "Invalid email or password", migration } }),
+    ]);
+    await assert.rejects(login("member@example.com", "correct horse"), (error) => error instanceof ApiError && error.status === 401);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].body.password, /^v2\.[0-9a-f]{64}$/);
+    assert.equal(JSON.stringify(calls[0].body).includes("correct horse"), false);
+    assert.equal(calls[0].body.legacy_v1, undefined);
+    assert.equal(calls[0].body.legacy_password, undefined);
+  }
 });
 
 test("a failure without the hint is not retried, so no legacy proof leaves the browser", async () => {

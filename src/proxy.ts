@@ -50,11 +50,15 @@ function forwardToApi(request: NextRequest) {
     return new NextResponse("Not found", { status: 404 });
   }
   const header = (name: string) => request.headers.get(name);
+  const forwardHeaders = consoleForwardHeaders(header, process.env);
+  if (!forwardHeaders) {
+    return new NextResponse("Service unavailable", { status: 503 });
+  }
   const requestHeaders = new Headers(request.headers);
   // Only this proxy may say who the browser is; drop anything the client sent.
   requestHeaders.delete(CONSOLE_AUTH_HEADER);
   requestHeaders.delete(CONSOLE_CLIENT_IP_HEADER);
-  for (const [name, value] of Object.entries(consoleForwardHeaders(header, process.env))) {
+  for (const [name, value] of Object.entries(forwardHeaders)) {
     requestHeaders.set(name, value);
   }
   // No response headers are set here. A header set on this response is not added to what the

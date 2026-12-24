@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { fingerprintOf, fingerprintOfBytes, formatFingerprint } from "../src/lib/fingerprint.ts";
+import { fingerprintOf, fingerprintOfBytes, formatFingerprint, normalizePublicKey } from "../src/lib/fingerprint.ts";
 
 test("a fingerprint is the SHA-256 of the public key, the same from hex or from bytes", async () => {
   const key = Uint8Array.from({ length: 1568 }, (_, index) => (index * 7 + 3) % 256);
@@ -9,6 +9,7 @@ test("a fingerprint is the SHA-256 of the public key, the same from hex or from 
   const expected = createHash("sha256").update(key).digest("hex");
   assert.equal(await fingerprintOf(hex), expected);
   assert.equal(await fingerprintOf(hex.toUpperCase()), expected);
+  assert.equal(normalizePublicKey(`  ${hex.toUpperCase()}  `), hex);
   // What the member's browser computes from the key it holds matches what an approver's
   // browser computes from the key the server lists.
   assert.equal(await fingerprintOfBytes(key), expected);

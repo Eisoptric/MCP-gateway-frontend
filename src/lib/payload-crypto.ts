@@ -1,14 +1,16 @@
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ApiError, changePassword, confirmEmailChange, revealActivity, fetchAssistRequests, fetchMemberBackup, fetchMemberRewrap, fetchPayloadBackup, fetchPayloadKeys, registerMemberPayloadKey, submitMemberRewrap, type PasswordBackup, type PayloadEnvelope, type RecoveryBackup, type AssistRequest } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
-import { fingerprintOf, fingerprintOfBytes } from "@/lib/fingerprint";
+import { fingerprintOfBytes, normalizePublicKey } from "@/lib/fingerprint";
 import { requestKeyUnlock } from "@/lib/key-unlock";
 import { legacyWrapMaterial, memberWrapMaterial } from "@/lib/password";
+import { registerSessionCleanup } from "@/lib/session-sync";
 
 const encoder = new TextEncoder();
 const WRAP_INFO = encoder.encode("eisoptric-payload-mlkem1024-v1");
 const RECOVERY_INFO = encoder.encode("eisoptric-recovery-v1");
 const WRAP_VERSION = 2;
+const MEMBER_PUBLIC_KEY_BYTES = ml_kem1024.lengths.publicKey ?? 1568;
 const KEM_CIPHERTEXT_BYTES = ml_kem1024.lengths.cipherText ?? 1568;
 const SHA384_ZERO_SALT = new Uint8Array(48);
 const SHA256_ZERO_SALT = new Uint8Array(32);
@@ -24,11 +26,45 @@ type HeldMemberKey = { privateKey: Uint8Array; publicKey: Uint8Array; memberKeyI
 
 let heldMember: HeldMemberKey | null = null;
 
+export class MemberFingerprintMismatch extends Error {
+  constructor() {
+    super("member public key fingerprint does not match");
+  }
+}
+
+function decodeMemberPublicKey(publicKeyHex: string) {
+  if (publicKeyHex.length !== MEMBER_PUBLIC_KEY_BYTES * 2 || !/^[0-9a-f]+$/i.test(publicKeyHex)) {
+    throw new MemberFingerprintMismatch();
+  }
+  return hexToBytes(publicKeyHex);
+}
+
+/** Proves that a public key belongs to this private key before either can become trusted state. */
+function assertMemberKeyPair(privateKey: Uint8Array, publicKey: Uint8Array) {
+  try {
+    if (publicKey.length !== MEMBER_PUBLIC_KEY_BYTES) throw new MemberFingerprintMismatch();
+    const { cipherText, sharedSecret } = ml_kem1024.encapsulate(publicKey);
+    const opened = ml_kem1024.decapsulate(cipherText, privateKey);
+    if (opened.length !== sharedSecret.length) throw new MemberFingerprintMismatch();
+    let different = 0;
+    for (let index = 0; index < opened.length; index += 1) different |= opened[index] ^ sharedSecret[index];
+    if (different !== 0) throw new MemberFingerprintMismatch();
+  } catch (error) {
+    if (error instanceof MemberFingerprintMismatch) throw error;
+    throw new MemberFingerprintMismatch();
+  }
+}
+
 function dropStoredMemberKey() {
-  if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(SESSION_KEY);
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Storage policy must not prevent the in-memory key references from being cleared.
+  }
 }
 
 export function holdMemberKey(privateKey: Uint8Array, publicKey: Uint8Array, memberKeyId: string) {
+  assertMemberKeyPair(privateKey, publicKey);
   heldMember = { privateKey, publicKey, memberKeyId };
   dropStoredMemberKey();
 }
@@ -54,6 +90,11 @@ export function holdOrganizationKey(key: Uint8Array | null, publicKey?: Uint8Arr
 export function organizationKey() {
   return organizationPrivate;
 }
+
+registerSessionCleanup(() => {
+  clearMemberKey();
+  holdOrganizationKey(null);
+});
 
 export function bytesToHex(bytes: Uint8Array) {
   return [...bytes].map((item) => item.toString(16).padStart(2, "0")).join("");
@@ -325,14 +366,6 @@ export async function unlockOrganizationKey(recoveryHex: string) {
   holdOrganizationKey(privateKey, hexToBytes(status.public_key));
 }
 
-export class MemberFingerprintMismatch extends Error {
-  constructor() {
-    super("member public key fingerprint does not match");
-  }
-}
-
-const publicKeyFingerprint = fingerprintOf;
-
 /**
  * The fingerprint of the member key this browser holds, or null when none is held.
  *
@@ -350,11 +383,15 @@ export async function helpMemberAccess(request: AssistRequest) {
   const orgPrivate = organizationKey();
   if (!orgId || (!mine && !orgPrivate)) throw new Error("organization key is locked");
   const fresh = await fetchAssistRequests();
-  const registered = fresh.requests.find((item) => item.member_key_id === request.member_key_id);
-  if (!registered) throw new MemberFingerprintMismatch();
-  const presented = await publicKeyFingerprint(request.public_key);
-  const expected = await publicKeyFingerprint(registered.public_key);
-  if (presented !== expected) throw new MemberFingerprintMismatch();
+  const registered = fresh.requests.filter((item) => item.member_key_id === request.member_key_id);
+  if (registered.length !== 1 || registered[0].user_id !== request.user_id) throw new MemberFingerprintMismatch();
+  let recipientPublicKey: string;
+  try {
+    recipientPublicKey = normalizePublicKey(request.public_key);
+    if (recipientPublicKey !== normalizePublicKey(registered[0].public_key)) throw new MemberFingerprintMismatch();
+  } catch {
+    throw new MemberFingerprintMismatch();
+  }
   let cursor: string | null | undefined = null;
   let seen = 0;
   let granted = 0;
@@ -386,7 +423,7 @@ export async function helpMemberAccess(request: AssistRequest) {
         id: item.id,
         type: item.type,
         wrapped_dek: await wrapSecret(
-          request.public_key,
+          recipientPublicKey,
           opened,
           encoder.encode(`dek\n${orgId}\n${request.member_key_id}\n${item.id}\n${item.type}`),
         ),
@@ -412,9 +449,10 @@ export async function unlockMemberKey(password: string) {
   try {
     const backup = await fetchMemberBackup();
     const privateKey = await openPasswordBackup(password, userId, backup, email);
-    holdMemberKey(privateKey, hexToBytes(backup.public_key), backup.member_key_id);
+    holdMemberKey(privateKey, decodeMemberPublicKey(backup.public_key), backup.member_key_id);
     if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("eisoptric-member-rewrap");
   } catch (error) {
+    if (error instanceof MemberFingerprintMismatch) throw error;
     if (error instanceof ApiError && error.status !== 404) throw error;
     const missing = error instanceof ApiError && error.status === 404;
     const { publicKey, privateKey } = await generateMlKem();
@@ -454,7 +492,7 @@ export async function reopenMemberKey(password: string) {
   } catch {
     throw new MemberKeyPasswordError();
   }
-  holdMemberKey(privateKey, hexToBytes(backup.public_key), backup.member_key_id);
+  holdMemberKey(privateKey, decodeMemberPublicKey(backup.public_key), backup.member_key_id);
 }
 
 type CarriedKey = { backup: PasswordBackup; privateKey: Uint8Array; publicKey: Uint8Array; memberKeyId: string };
@@ -484,10 +522,12 @@ async function rewrapMemberKey(password: string, email: string, nextPassword: st
     if (held && held.memberKeyId === stored.member_key_id) privateKey = held.privateKey;
   }
   if (!privateKey) return null;
+  const publicKey = decodeMemberPublicKey(stored.public_key);
+  assertMemberKeyPair(privateKey, publicKey);
   return {
     backup: await passwordBackup(nextPassword, userId, privateKey, nextEmail),
     privateKey,
-    publicKey: hexToBytes(stored.public_key),
+    publicKey,
     memberKeyId: stored.member_key_id,
   };
 }

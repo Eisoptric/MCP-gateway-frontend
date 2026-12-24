@@ -5,6 +5,7 @@ const crypto = await import("../src/lib/payload-crypto.ts");
 const { useAuthStore } = await import("../src/stores/auth-store.ts");
 const { loginVerifier } = await import("../src/lib/password.ts");
 const {
+  MemberFingerprintMismatch,
   bytesToHex,
   changePasswordKeepingKey,
   clearMemberKey,
@@ -12,6 +13,8 @@ const {
   dekProof,
   generateMlKem,
   hexToBytes,
+  helpMemberAccess,
+  holdOrganizationKey,
   memberKey,
   openPasswordBackup,
   openRecoveryBackup,
@@ -117,6 +120,28 @@ test("changing the password sends the member key wrapped for the new password", 
   assert.deepEqual(memberKey().privateKey, privateKey);
 });
 
+test("changing the password rejects substituted member metadata before sending the change", async () => {
+  signIn();
+  clearMemberKey();
+  const member = await generateMlKem();
+  const attacker = await generateMlKem();
+  const stored = await passwordBackup("correct horse", USER.id, member.privateKey, USER.email);
+  const { calls, restore } = stubFetch({
+    "GET /org/payload-keys/member/backup": {
+      ...stored,
+      member_key_id: "mpk_attacker",
+      public_key: bytesToHex(attacker.publicKey),
+    },
+  });
+  try {
+    await assert.rejects(changePasswordKeepingKey("correct horse", "battery staple"), MemberFingerprintMismatch);
+  } finally {
+    restore();
+  }
+  assert.deepEqual(calls.map((call) => call.key), ["GET /org/payload-keys/member/backup"]);
+  assert.equal(memberKey(), null);
+});
+
 test("a member with no key changes the password without sending a backup", async () => {
   signIn();
   clearMemberKey();
@@ -191,4 +216,51 @@ test("hex helpers round-trip", () => {
   const bytes = Uint8Array.from([0, 1, 15, 16, 255]);
   assert.equal(bytesToHex(bytes), "00010f10ff");
   assert.deepEqual(hexToBytes("00010f10ff"), bytes);
+});
+
+test("member assistance preserves one exact normalized key registration", async () => {
+  signIn();
+  holdOrganizationKey(Uint8Array.of(1));
+  const publicKey = "ab".repeat(1568);
+  const request = { user_id: "member_1", name: "Member", member_key_id: "mpk_1", public_key: publicKey.toUpperCase() };
+  const { calls, restore } = stubFetch({
+    "GET /org/payload-keys/member/assist": { requests: [{ ...request, public_key: `  ${publicKey}  ` }] },
+    "GET /org/payload-keys/member/rewrap?member_key_id=mpk_1": { records: [], next_cursor: null },
+  });
+  try {
+    await helpMemberAccess(request);
+    assert.deepEqual(calls.map((call) => call.key), [
+      "GET /org/payload-keys/member/assist",
+      "GET /org/payload-keys/member/rewrap?member_key_id=mpk_1",
+    ]);
+  } finally {
+    restore();
+    holdOrganizationKey(null);
+  }
+});
+
+test("member assistance rejects duplicate, rebound, and reassigned registrations", async () => {
+  signIn();
+  holdOrganizationKey(Uint8Array.of(1));
+  const publicKey = "ab".repeat(1568);
+  const otherKey = "cd".repeat(1568);
+  const request = { user_id: "member_1", name: "Member", member_key_id: "mpk_1", public_key: publicKey };
+  const unsafeLists = [
+    [{ ...request, public_key: otherKey }],
+    [request, { ...request, public_key: otherKey }],
+    [{ ...request, user_id: "member_2" }],
+  ];
+  try {
+    for (const requests of unsafeLists) {
+      const { calls, restore } = stubFetch({ "GET /org/payload-keys/member/assist": { requests } });
+      try {
+        await assert.rejects(helpMemberAccess(request), MemberFingerprintMismatch);
+        assert.deepEqual(calls.map((call) => call.key), ["GET /org/payload-keys/member/assist"]);
+      } finally {
+        restore();
+      }
+    }
+  } finally {
+    holdOrganizationKey(null);
+  }
 });

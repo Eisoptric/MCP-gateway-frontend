@@ -1,6 +1,8 @@
 // The on-demand "enter your password" prompt for the member key. Whatever needs the key calls
 // requestKeyUnlock(); the dialog in the app shell answers. Nothing here is persisted.
 
+import { registerSessionCleanup } from "@/lib/session-sync";
+
 type Waiter = (unlocked: boolean) => void;
 
 let waiters: Waiter[] = [];
@@ -41,6 +43,11 @@ export function settleKeyUnlock(unlocked: boolean) {
   for (const resolve of waiting) resolve(unlocked);
   emit();
 }
+
+registerSessionCleanup(() => {
+  attached = false;
+  settleKeyUnlock(false);
+});
 
 /** The dialog calls this while it is mounted. Detaching answers anything still waiting. */
 export function attachKeyUnlockDialog() {

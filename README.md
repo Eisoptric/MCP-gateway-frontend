@@ -105,7 +105,7 @@ Put it behind a reverse proxy that terminates TLS: the production build tells br
 | `ORIGIN_AUTH_SECRET` | unset | When set, every request except `/health` must carry this value in the origin header, or it gets `403`. On Cloud Run (`K_SERVICE` set) the console refuses every request until it is set. |
 | `ORIGIN_AUTH_HEADER` | `x-eisoptric-origin-auth` | The header that carries the origin secret. |
 | `ORIGIN_AUTH_SECRET_PREVIOUS` | unset | Also accepted, so the secret can be rotated without downtime. |
-| `CONSOLE_PROXY_SECRET` | unset | Shared with the API. With it, and with `ORIGIN_AUTH_SECRET` behind Cloudflare, the console tells the API each browser's address, so sign-in limits are counted per browser and not for the console as a whole. |
+| `CONSOLE_PROXY_SECRET` | unset | Shared with the API. With it, and with `ORIGIN_AUTH_SECRET` behind Cloudflare, the console tells the API each browser's address, so sign-in limits are counted per browser and not for the console as a whole. Required wherever `ORIGIN_AUTH_SECRET` or `K_SERVICE` is set: without it, or without the address Cloudflare reports, the console answers every `/gateway-api/*` request with `503`. |
 | `DOCKER_BUILD` | unset | `1` builds Next.js's `standalone` output. The Dockerfile sets it. |
 
 `NEXT_PUBLIC_WS_URL` keeps its name from an earlier version, when the console opened WebSockets to the API. It no longer opens any.
