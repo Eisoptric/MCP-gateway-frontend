@@ -366,7 +366,6 @@ export async function unlockOrganizationKey(recoveryHex: string) {
   holdOrganizationKey(privateKey, hexToBytes(status.public_key));
 }
 
-
 /**
  * The fingerprint of the member key this browser holds, or null when none is held.
  *

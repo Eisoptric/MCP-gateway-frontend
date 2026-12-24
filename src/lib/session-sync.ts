@@ -123,6 +123,23 @@ export function subscribeSessionChanges(listener: (event: SessionChange) => void
   };
 }
 
+/**
+ * What a tab does about a change another tab announced.
+ *
+ * A tab that shows no account has nothing to hide, so it stays as it is; without that, two
+ * signed-out tabs keep reloading each other. A tab already on the announced account keeps
+ * working. Any other tab drops what it shows: after a sign-out it also forgets the stored
+ * account, after a change of account it leaves the stored one, which is the new account's now.
+ */
+export function sessionChangeAction(
+  event: SessionChange,
+  held: { userId: string; organizationId: string } | null,
+): "ignore" | "sign-out" | "reload" {
+  if (!held) return "ignore";
+  if (event.reason === "logout") return "sign-out";
+  return event.userId === held.userId && event.organizationId === held.organizationId ? "ignore" : "reload";
+}
+
 export function registerSessionCleanup(cleanup: () => void) {
   sessionCleanups.add(cleanup);
   return () => {

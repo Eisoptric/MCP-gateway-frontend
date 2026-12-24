@@ -19,6 +19,14 @@ Notable changes to MCP Gateway Console. The format follows [Keep a Changelog](ht
 
 - Cloudflare (`mcp.cloudflare.com`), Cloud Run (`run.googleapis.com`), Memorystore for Redis (`redis.googleapis.com`), Cloud SQL for PostgreSQL (`sqladmin.googleapis.com`), alphaXiv for arXiv papers (`api.alphaxiv.org`) and Weights & Biases (`mcp.withwandb.com`) in the marketplace. They need the backend change that approves these hosts.
 
+### Security
+
+- **Breaking: a deployed console needs `CONSOLE_PROXY_SECRET`.** Wherever `ORIGIN_AUTH_SECRET` or `K_SERVICE` is set, the console now answers `/gateway-api/*` with `503` when it cannot tell the API the browser's address, which takes `CONSOLE_PROXY_SECRET` and the address Cloudflare reports. Before, it forwarded the request without one, and every user shared the API's sign-in limits. The deploy workflow refuses to run without `CONSOLE_PROXY_SECRET_NAME`. A console with neither variable set, as in local development, works as before.
+- Signing out, an ended session, or another account signing in now clears the other tabs of the same browser: each drops its keys and cached data and returns to the sign-in page. A tab that shows no account is left alone.
+- The console no longer answers a failed sign-in by sending the legacy proofs, the plain password among them, when the response asks for them. An account that still has a pre-Argon2 hash resets its password instead.
+- Unlocking, reopening or re-wrapping the member key now checks that the public key the server returned belongs to the private key, and refuses a substituted one.
+- Helping a colleague regain access wraps the records for exactly the key whose fingerprint the helper confirmed. The confirmation is tied to the helper, the organization, the colleague and that key, and is used up by one attempt.
+
 ### Fixed
 
 - The Slack card now uses Slack's fixed endpoint, `https://mcp.slack.com/mcp`, and says to paste a token from an internal Slack app, since Slack does not let other apps sign in. The Shopify card says to approve the store's domain in Settings first.

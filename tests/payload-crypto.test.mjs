@@ -16,7 +16,6 @@ const {
   helpMemberAccess,
   holdOrganizationKey,
   memberKey,
-  MemberFingerprintMismatch,
   openPasswordBackup,
   openRecoveryBackup,
   passwordBackup,

@@ -94,7 +94,10 @@ async function send(path: string, init?: RequestInit, auth = true): Promise<Resp
     cache: "no-store",
   });
 
-  if (response.status === 401 && auth && path !== "/auth/login") {
+  // /auth/me is how every page, the public ones included, asks whether anyone is signed in.
+  // Its 401 is that answer, not a session that ended: it must not send a visitor of the
+  // register or invitation page to the login page, nor tell other tabs to sign out.
+  if (response.status === 401 && auth && path !== "/auth/login" && path !== "/auth/me") {
     clearSessionMemory();
     try {
       useAuthStore.getState().clear();

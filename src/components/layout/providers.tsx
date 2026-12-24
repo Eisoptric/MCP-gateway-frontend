@@ -8,7 +8,7 @@ import { flushSync } from "react-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/lib/auth";
 import { useShownLocale } from "@/lib/i18n";
-import { clearSessionMemory, subscribeSessionChanges } from "@/lib/session-sync";
+import { clearSessionMemory, sessionChangeAction, subscribeSessionChanges } from "@/lib/session-sync";
 import { useLocaleStore } from "@/stores/locale-store";
 
 export function Providers({ children, nonce }: { children: ReactNode; nonce?: string }) {
@@ -27,8 +27,11 @@ export function Providers({ children, nonce }: { children: ReactNode; nonce?: st
 
   useEffect(
     () =>
-      subscribeSessionChanges(() => {
+      subscribeSessionChanges((event) => {
         const auth = useAuthStore.getState();
+        const held = auth.user && auth.org ? { userId: auth.user.id, organizationId: auth.org.id } : null;
+        const action = sessionChangeAction(event, held);
+        if (action === "ignore") return;
 
         clearSessionMemory();
         flushSync(() => {
@@ -41,13 +44,16 @@ export function Providers({ children, nonce }: { children: ReactNode; nonce?: st
         } catch {
           // The forced unmount and replacement still destroy this tab's cache object.
         }
-        try {
-          auth.clear();
-        } catch {
-          // Persisted-storage failure must not leave the old identity-bound tree visible.
+        // After a change of account the stored account is already the new one, written by the
+        // tab that signed in. Clearing it here would sign that tab out on its next load.
+        if (action === "sign-out") {
+          try {
+            auth.clear();
+          } catch {
+            // Persisted-storage failure must not leave the old identity-bound tree visible.
+          }
         }
         // A full replacement also discards any module state that was not registered above.
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.replace("/login");
       }),
     [queryClient],

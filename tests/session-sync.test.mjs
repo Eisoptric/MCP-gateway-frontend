@@ -6,6 +6,7 @@ const {
   broadcastLogout,
   clearSessionMemory,
   registerSessionCleanup,
+  sessionChangeAction,
   subscribeSessionChanges,
 } = await import("../src/lib/session-sync.ts");
 
@@ -91,5 +92,53 @@ test("session teardown runs every registered memory cleanup", () => {
     unregisterFirst();
     unregisterBroken();
     unregisterSecond();
+  }
+});
+
+test("a tab that shows no account ignores what other tabs announce", () => {
+  const logout = { version: 1, id: "e1", source: "other", reason: "logout" };
+  const change = { version: 1, id: "e2", source: "other", reason: "identity-change", userId: "user-2", organizationId: "org-2" };
+  // Two signed-out tabs must not reload each other.
+  assert.equal(sessionChangeAction(logout, null), "ignore");
+  assert.equal(sessionChangeAction(change, null), "ignore");
+});
+
+test("a tab drops its account on a sign-out or another account, and keeps the same one", () => {
+  const held = { userId: "user-1", organizationId: "org-1" };
+  const event = (userId, organizationId) => ({ version: 1, id: "e", source: "other", reason: "identity-change", userId, organizationId });
+  assert.equal(sessionChangeAction({ version: 1, id: "e", source: "other", reason: "logout" }, held), "sign-out");
+  // The same person signing in again elsewhere leaves this tab working.
+  assert.equal(sessionChangeAction(event("user-1", "org-1"), held), "ignore");
+  // Another account: drop what is shown, but leave the stored account, which is the new one's.
+  assert.equal(sessionChangeAction(event("user-2", "org-1"), held), "reload");
+  assert.equal(sessionChangeAction(event("user-1", "org-2"), held), "reload");
+});
+
+test("the session check's 401 neither signs other tabs out nor leaves the page", async () => {
+  const { restoreSession } = await import("../src/lib/api/auth.ts");
+  const { get } = await import("../src/lib/api/transport.ts");
+  const { useAuthStore } = await import("../src/lib/auth.ts");
+  const browser = installWindow();
+  const visited = [];
+  globalThis.window.location = { pathname: "/register", assign: (path) => visited.push(path) };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "Not authenticated" }), { status: 401, headers: { "content-type": "application/json" } });
+  try {
+    assert.equal(await restoreSession(), false);
+    assert.deepEqual(browser.writes, []);
+    assert.deepEqual(visited, []);
+
+    // Any other request that finds the session gone does end it here and in the other tabs.
+    useAuthStore.setState({ user: { id: "user-1" }, org: { id: "org-1" } });
+    await assert.rejects(get("/agents"));
+    assert.equal(useAuthStore.getState().user, null);
+    assert.equal(browser.writes.length, 1);
+    assert.equal(JSON.parse(browser.writes[0][1]).reason, "logout");
+    assert.deepEqual(visited, ["/login"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+    useAuthStore.setState({ user: null, org: null });
+    browser.restore();
   }
 });
