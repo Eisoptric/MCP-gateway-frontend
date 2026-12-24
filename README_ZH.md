@@ -105,7 +105,7 @@ docker run -d -p 127.0.0.1:3000:3000 mcp-gateway-console
 | `ORIGIN_AUTH_SECRET` | 未設定 | 設定後，除了 `/health` 以外的每個請求都必須在來源標頭中帶上這個值，否則回傳 `403`。在 Cloud Run 上（有設定 `K_SERVICE`），未設定這個值時主控台會拒絕所有請求。 |
 | `ORIGIN_AUTH_HEADER` | `x-eisoptric-origin-auth` | 攜帶來源密鑰的標頭。 |
 | `ORIGIN_AUTH_SECRET_PREVIOUS` | 未設定 | 同樣接受，讓密鑰可以在不中斷服務的情況下輪替。 |
-| `CONSOLE_PROXY_SECRET` | 未設定 | 與 API 共用。設定後，並且在 Cloudflare 後面使用 `ORIGIN_AUTH_SECRET` 時，主控台會把每個瀏覽器的位址告訴 API，登入限制就能依瀏覽器計算，而不是整個主控台共用。只要設定了 `ORIGIN_AUTH_SECRET` 或 `K_SERVICE` 就必須設定：缺少這個值，或缺少 Cloudflare 回報的位址時，主控台對所有 `/gateway-api/*` 請求回傳 `503`。 |
+| `CONSOLE_PROXY_SECRET` | 未設定 | 與 API 共用。設定後，並且在 Cloudflare 後面使用 `ORIGIN_AUTH_SECRET` 時，主控台會把每個瀏覽器的位址告訴 API，登入限制就能依瀏覽器計算，而不是整個主控台共用。只要設定了 `ORIGIN_AUTH_SECRET` 或 `K_SERVICE` 就必須設定：缺少這個值，或 `CF-Connecting-IP` 裡沒有瀏覽器位址時（見[來源檢查](#來源檢查)），主控台對所有 `/gateway-api/*` 請求回傳 `503`。 |
 | `DOCKER_BUILD` | 未設定 | `1` 會建置 Next.js 的 `standalone` 輸出。Dockerfile 會設定它。 |
 
 `NEXT_PUBLIC_WS_URL` 沿用舊版的名稱，當時主控台會對 API 開啟 WebSocket。現在主控台不開啟任何 WebSocket。
@@ -168,6 +168,8 @@ flowchart LR
 ### 來源檢查
 
 在 Cloud Run 上，或任何設定了 `ORIGIN_AUTH_SECRET` 的環境，主控台只回應經由前端入口進來的請求。Proxy 會比對一個密鑰標頭（`ORIGIN_AUTH_SECRET`，以 SHA-256 摘要做固定時間比較），不符合時回傳 `403`；`/health` 不受限制，讓探測可以連到。
+
+這項檢查啟用後，主控台只從 `CF-Connecting-IP` 標頭讀取瀏覽器的位址，不讀其他標頭，也不讀 `X-Forwarded-For`。Cloudflare 會在每個請求上設定這個標頭。使用其他反向代理時，要讓代理把 `CF-Connecting-IP` 設成用戶端的位址，並覆蓋用戶端自己送來的值；如果原樣轉送用戶端送來的值，任何人都能自己決定登入嘗試要算在哪個位址上。這個標頭不存在或不是 IP 位址時，即使設定了 `CONSOLE_PROXY_SECRET`，主控台仍會對所有 `/gateway-api/*` 請求回傳 `503`。
 
 ### Session
 
