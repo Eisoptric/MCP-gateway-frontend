@@ -133,21 +133,19 @@ jobs:
           MAX_INSTANCES: ${{ vars.MAX_INSTANCES || '10' }}
           # The service's own runtime identity. Unset: it keeps the one it has.
           RUNTIME_SERVICE_ACCOUNT: ${{ vars.RUNTIME_SERVICE_ACCOUNT }}
-          # Secret Manager secret shared with the API (its CONSOLE_PROXY_SECRET_NAME). With it the
-          # console tells the API each browser's address, so login limits are per user, not shared.
+          # Required Secret Manager secret shared with the API (its CONSOLE_PROXY_SECRET_NAME).
+          # It authenticates each browser's address so login limits remain per user.
           CONSOLE_PROXY_SECRET_NAME: ${{ vars.CONSOLE_PROXY_SECRET_NAME }}
         run: |
           set -euo pipefail
+          : "${CONSOLE_PROXY_SECRET_NAME:?CONSOLE_PROXY_SECRET_NAME is required for public deployment}"
           extra=()
           if [ -n "${RUNTIME_SERVICE_ACCOUNT}" ]; then
             extra+=(--service-account "${RUNTIME_SERVICE_ACCOUNT}")
           fi
           # Cloudflare's free plan reaches the console on its public address, so it takes all traffic.
           extra+=(--ingress all)
-          secrets="ORIGIN_AUTH_SECRET=ORIGIN_AUTH_SECRET:latest"
-          if [ -n "${CONSOLE_PROXY_SECRET_NAME}" ]; then
-            secrets="${secrets},CONSOLE_PROXY_SECRET=${CONSOLE_PROXY_SECRET_NAME}:latest"
-          fi
+          secrets="ORIGIN_AUTH_SECRET=ORIGIN_AUTH_SECRET:latest,CONSOLE_PROXY_SECRET=${CONSOLE_PROXY_SECRET_NAME}:latest"
           gcloud run deploy "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" \
             --region "${GCP_REGION}" \

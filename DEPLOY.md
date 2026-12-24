@@ -18,11 +18,12 @@ GitHub authenticates with Workload Identity Federation. Set these repository val
 - `FRONTEND_CLOUD_RUN_SERVICE` (`gateway-frontend`)
 - `MAX_INSTANCES` (`10`)
 - `RUNTIME_SERVICE_ACCOUNT` (optional; unset keeps the service's current identity)
-- `CONSOLE_PROXY_SECRET_NAME` (optional; the Secret Manager secret shared with the API, so the API sees each browser's address)
+- `CONSOLE_PROXY_SECRET_NAME` (required; the Secret Manager secret shared with the API, so the API sees each browser's address)
 
 ## Secret Manager
 
 - `ORIGIN_AUTH_SECRET` is mounted into the service on every deploy. On Cloud Run the console refuses every request until it is set.
+- The secret named by `CONSOLE_PROXY_SECRET_NAME` is mounted as `CONSOLE_PROXY_SECRET` on every deploy. The workflow rejects an empty name, and the console refuses to proxy API requests when it cannot attach a trusted browser address.
 
 ## The API address
 

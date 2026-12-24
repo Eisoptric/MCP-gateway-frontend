@@ -109,12 +109,17 @@ export function inboundClientIp(header: HeaderGetter, env: Env): string {
 /**
  * Headers that tell the API who the browser is. Every console request reaches the API from this
  * service's address, so without them the API's per-address limits are shared by every user.
- * The API trusts the address only when the console secret matches.
+ * The API trusts the address only when the console secret matches. A deployed console returns
+ * null when that identity is unavailable so its proxy can fail closed; local development keeps
+ * the unsigned fallback because it has neither Cloud Run nor the trusted edge in front of it.
  */
-export function consoleForwardHeaders(header: HeaderGetter, env: Env): Record<string, string> {
+export function consoleForwardHeaders(header: HeaderGetter, env: Env): Record<string, string> | null {
   const secret = (env.CONSOLE_PROXY_SECRET || "").trim();
   const ip = inboundClientIp(header, env);
-  if (!secret || !ip) return {};
+  if (!secret || !ip) {
+    const deployed = Boolean(env.K_SERVICE || env.ORIGIN_AUTH_SECRET);
+    return deployed ? null : {};
+  }
   return { [CONSOLE_AUTH_HEADER]: secret, [CONSOLE_CLIENT_IP_HEADER]: ip };
 }
 
