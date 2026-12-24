@@ -94,12 +94,16 @@ test("a blocked route cannot be reached by escaping part of its name", () => {
   assert.equal(apiPathAllowed("/gateway-api/%61uth/login"), true);
 });
 
-test("console tells the API the browser's address only behind Cloudflare and with the console secret", () => {
+test("deployed consoles require a trusted browser address while local development keeps its fallback", () => {
   const inbound = headers({ "cf-connecting-ip": "203.0.113.7" });
   assert.equal(inboundClientIp(inbound, {}), "");
   assert.equal(inboundClientIp(inbound, { ORIGIN_AUTH_SECRET: "edge" }), "203.0.113.7");
   assert.equal(inboundClientIp(headers({ "cf-connecting-ip": "not-an-ip" }), { ORIGIN_AUTH_SECRET: "edge" }), "");
-  assert.deepEqual(consoleForwardHeaders(inbound, { ORIGIN_AUTH_SECRET: "edge" }), {});
+  assert.deepEqual(consoleForwardHeaders(inbound, {}), {});
+  assert.equal(consoleForwardHeaders(inbound, { ORIGIN_AUTH_SECRET: "edge" }), null);
+  assert.equal(consoleForwardHeaders(inbound, { ORIGIN_AUTH_SECRET: " ", CONSOLE_PROXY_SECRET: "console" }), null);
+  assert.equal(consoleForwardHeaders(headers({}), { ORIGIN_AUTH_SECRET: "edge", CONSOLE_PROXY_SECRET: "console" }), null);
+  assert.equal(consoleForwardHeaders(inbound, { K_SERVICE: "gateway-frontend", CONSOLE_PROXY_SECRET: "console" }), null);
   assert.deepEqual(consoleForwardHeaders(inbound, { ORIGIN_AUTH_SECRET: "edge", CONSOLE_PROXY_SECRET: "console" }), {
     "x-eisoptric-console-auth": "console",
     "x-eisoptric-client-ip": "203.0.113.7",
