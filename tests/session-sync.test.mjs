@@ -173,3 +173,68 @@ test("a rejected profile update is never treated as an anonymous session probe",
     browser.restore();
   }
 });
+
+test("a rejected saved identity is destroyed without leaving the invitation page", async () => {
+  const { restoreSession } = await import("../src/lib/api/auth.ts");
+  const { useAuthStore } = await import("../src/lib/auth.ts");
+  const browser = installWindow();
+  const visited = [];
+  let memoryClears = 0;
+  const unregister = registerSessionCleanup(() => memoryClears += 1);
+  // The page has already taken the token out of the address, so a navigation would lose it.
+  globalThis.window.location = { pathname: "/accept-invite", assign: (path) => visited.push(path) };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "Not authenticated" }), { status: 401, headers: { "content-type": "application/json" } });
+  useAuthStore.setState({ user: { id: "user-1" }, org: { id: "org-1" } });
+  try {
+    assert.equal(await restoreSession(), false);
+    assert.equal(useAuthStore.getState().user, null);
+    assert.equal(memoryClears, 1);
+    assert.equal(browser.writes.length, 1);
+    assert.equal(JSON.parse(browser.writes[0][1]).reason, "logout");
+    assert.deepEqual(visited, []);
+  } finally {
+    globalThis.fetch = previousFetch;
+    useAuthStore.setState({ user: null, org: null });
+    unregister();
+    browser.restore();
+  }
+});
+
+test("a new session whose cookie was not kept falls back to its bearer token", async () => {
+  const { loginWithTotp } = await import("../src/lib/api/auth.ts");
+  const { useAuthStore } = await import("../src/lib/auth.ts");
+  const browser = installWindow();
+  const visited = [];
+  let memoryClears = 0;
+  const unregister = registerSessionCleanup(() => memoryClears += 1);
+  globalThis.window.location = { pathname: "/register", assign: (path) => visited.push(path) };
+  const user = {
+    id: "user-1",
+    email: "member@example.com",
+    name: "Member",
+    status: "active",
+    agents: [],
+    mcp_servers: [],
+    organization: { id: "org-1", name: "Org" },
+  };
+  const json = (body, status) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url) =>
+    url.endsWith("/auth/me") ? json({ detail: "Not authenticated" }, 401) : json({ token: "bearer-1", user }, 200);
+  try {
+    await loginWithTotp("challenge", "123456");
+    assert.equal(useAuthStore.getState().user.id, "user-1");
+    assert.equal(useAuthStore.getState().token, "bearer-1");
+    assert.equal(memoryClears, 0);
+    assert.deepEqual(visited, []);
+    assert.deepEqual(browser.writes.map(([, value]) => JSON.parse(value).reason), ["identity-change"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+    useAuthStore.setState({ token: null, user: null, org: null });
+    unregister();
+    browser.restore();
+  }
+});

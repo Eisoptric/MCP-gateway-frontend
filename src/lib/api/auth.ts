@@ -11,7 +11,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
 import type { PasswordBackup } from "./payload-keys";
-import { ApiError, del, get, patch, post } from "./transport";
+import { ApiError, del, get, patch, post, request } from "./transport";
 import type { AuthUserResponse, LoginChallenge, LoginResponse, MfaStatus, NoticeSettings } from "./types";
 
 export function toAuthSession(token: string | null, user: AuthUserResponse) {
@@ -62,7 +62,9 @@ function clearAuthSession() {
 async function establishSession(result: LoginResponse) {
   setAuthSession(toAuthSession(null, result.user));
   try {
-    await fetchMe();
+    // Asks whether the browser kept the new cookie. A 401 here means it did not, not that a session
+    // ended, so it must reach the bearer fallback below instead of signing the new session out.
+    await fetchMe(false);
   } catch {
     setAuthSession(toAuthSession(result.token ?? null, result.user));
   }
@@ -181,9 +183,10 @@ export function confirmTotp(code: string) {
   return post<void>("/auth/totp/confirm", { code });
 }
 
-export async function fetchMe() {
+/** With endsSession false, a 401 is only thrown: it does not clear the session or leave the page. */
+export async function fetchMe(endsSession = true) {
   const revision = localeRevisionNow();
-  const user = await get<AuthUserResponse>("/auth/me");
+  const user = await request<AuthUserResponse>("/auth/me", undefined, endsSession);
   setAuthSession(toAuthSession(useAuthStore.getState().token, user));
   if (user.locale && revision === localeRevisionNow() && !localeSavePending()) {
     useLocaleStore.getState().setLocale(user.locale.toLowerCase().startsWith("en") ? "en" : "zh");

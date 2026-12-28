@@ -111,7 +111,11 @@ async function send(path: string, init?: RequestInit, auth = true): Promise<Resp
       // The broadcast and full reload below remain the authoritative teardown fallback.
     }
     broadcastLogout();
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    // The invitation page holds its one-time token only in memory, so leaving it would lose the
+    // invitation. It needs no session: with the old identity gone, it shows its form.
+    const staysOnPage =
+      typeof window !== "undefined" && /^\/(login|accept-invite)(\/|$)/.test(window.location.pathname);
+    if (typeof window !== "undefined" && !staysOnPage) {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full reload on an expired session drops every cached query of the old account
       window.location.assign("/login");
     }
