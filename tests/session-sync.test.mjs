@@ -114,12 +114,13 @@ test("a tab drops its account on a sign-out or another account, and keeps the sa
   assert.equal(sessionChangeAction(event("user-1", "org-2"), held), "reload");
 });
 
-test("the session check's 401 neither signs other tabs out nor leaves the page", async () => {
+test("an anonymous session check stays public, but a rejected saved identity is destroyed", async () => {
   const { restoreSession } = await import("../src/lib/api/auth.ts");
-  const { get } = await import("../src/lib/api/transport.ts");
   const { useAuthStore } = await import("../src/lib/auth.ts");
   const browser = installWindow();
   const visited = [];
+  let memoryClears = 0;
+  const unregister = registerSessionCleanup(() => memoryClears += 1);
   globalThis.window.location = { pathname: "/register", assign: (path) => visited.push(path) };
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async () =>
@@ -128,17 +129,47 @@ test("the session check's 401 neither signs other tabs out nor leaves the page",
     assert.equal(await restoreSession(), false);
     assert.deepEqual(browser.writes, []);
     assert.deepEqual(visited, []);
+    assert.equal(memoryClears, 0);
 
-    // Any other request that finds the session gone does end it here and in the other tabs.
+    // Rehydrated identity means this is a revoked session, not an anonymous public-page probe.
     useAuthStore.setState({ user: { id: "user-1" }, org: { id: "org-1" } });
-    await assert.rejects(get("/agents"));
+    assert.equal(await restoreSession(), false);
     assert.equal(useAuthStore.getState().user, null);
+    assert.equal(memoryClears, 1);
     assert.equal(browser.writes.length, 1);
     assert.equal(JSON.parse(browser.writes[0][1]).reason, "logout");
     assert.deepEqual(visited, ["/login"]);
   } finally {
     globalThis.fetch = previousFetch;
     useAuthStore.setState({ user: null, org: null });
+    unregister();
+    browser.restore();
+  }
+});
+
+test("a rejected profile update is never treated as an anonymous session probe", async () => {
+  const { patch } = await import("../src/lib/api/transport.ts");
+  const { useAuthStore } = await import("../src/lib/auth.ts");
+  const browser = installWindow();
+  const visited = [];
+  let memoryClears = 0;
+  const unregister = registerSessionCleanup(() => memoryClears += 1);
+  globalThis.window.location = { pathname: "/profile", assign: (path) => visited.push(path) };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "Not authenticated" }), { status: 401, headers: { "content-type": "application/json" } });
+  useAuthStore.setState({ user: { id: "user-1" }, org: { id: "org-1" } });
+  try {
+    await assert.rejects(patch("/auth/me", { name: "Member", email: "member@example.com" }));
+    assert.equal(useAuthStore.getState().user, null);
+    assert.equal(memoryClears, 1);
+    assert.equal(browser.writes.length, 1);
+    assert.equal(JSON.parse(browser.writes[0][1]).reason, "logout");
+    assert.deepEqual(visited, ["/login"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+    useAuthStore.setState({ user: null, org: null });
+    unregister();
     browser.restore();
   }
 });
