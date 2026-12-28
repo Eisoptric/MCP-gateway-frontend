@@ -82,7 +82,8 @@ async function send(path: string, init?: RequestInit, auth = true): Promise<Resp
   if (!headers.has("Content-Type") && init?.body) {
     headers.set("Content-Type", "application/json");
   }
-  const token = useAuthStore.getState().token;
+  const authStateAtDispatch = useAuthStore.getState();
+  const token = authStateAtDispatch.token;
   if (auth && token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -94,10 +95,15 @@ async function send(path: string, init?: RequestInit, auth = true): Promise<Resp
     cache: "no-store",
   });
 
-  // /auth/me is how every page, the public ones included, asks whether anyone is signed in.
-  // Its 401 is that answer, not a session that ended: it must not send a visitor of the
-  // register or invitation page to the login page, nor tell other tabs to sign out.
-  if (response.status === 401 && auth && path !== "/auth/login" && path !== "/auth/me") {
+  // An anonymous GET /auth/me asks whether anyone is signed in, so its 401 must not send a
+  // public-page visitor to login. Once identity or bearer state exists, or for another method,
+  // the same response means that session ended and every local copy must be destroyed.
+  const isAnonymousSessionProbe =
+    path === "/auth/me" &&
+    (init?.method ?? "GET").toUpperCase() === "GET" &&
+    !authStateAtDispatch.user &&
+    !authStateAtDispatch.token;
+  if (response.status === 401 && auth && path !== "/auth/login" && !isAnonymousSessionProbe) {
     clearSessionMemory();
     try {
       useAuthStore.getState().clear();
@@ -105,7 +111,11 @@ async function send(path: string, init?: RequestInit, auth = true): Promise<Resp
       // The broadcast and full reload below remain the authoritative teardown fallback.
     }
     broadcastLogout();
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    // The invitation page holds its one-time token only in memory, so leaving it would lose the
+    // invitation. It needs no session: with the old identity gone, it shows its form.
+    const staysOnPage =
+      typeof window !== "undefined" && /^\/(login|accept-invite)(\/|$)/.test(window.location.pathname);
+    if (typeof window !== "undefined" && !staysOnPage) {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full reload on an expired session drops every cached query of the old account
       window.location.assign("/login");
     }
